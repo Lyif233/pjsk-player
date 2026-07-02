@@ -190,7 +190,7 @@ body::before {
 }
 
 .lyrics-scroll {
-    width: 90%;
+    width: 98%;
     height: 98vh;
     overflow-y: auto;
     position: relative;
@@ -201,17 +201,6 @@ body::before {
 
 .lyrics-scroll::-webkit-scrollbar {
     display: none;
-}
-
-.lyrics-scroll::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: 0;
-    background: url(25.png) center / 120px 120px no-repeat;
-    opacity: 0.10;
-    mix-blend-mode: overlay;
-    pointer-events: none;
 }
 
 .lyrics-inner {
@@ -296,7 +285,7 @@ body::before {
     font-weight: 600;
     letter-spacing: 1px;
     line-height: 1.6;
-    white-space: pre-wrap;
+    white-space: normal;
     word-break: keep-all;
     line-break: strict;
     overflow-wrap: break-word;

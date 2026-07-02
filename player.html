@@ -96,7 +96,7 @@
                                                 <span v-for="(ch, ci) in [...seg.text]" :key="ci" class="gradient-char"
                                                     :style="{ backgroundImage: seg.color }">{{ ch }}</span>
                                             </template>
-                                            <template v-else>{{ seg.text }}&thinsp;</template>
+                                            <template v-else>{{ seg.text }}<template v-if="si < line.segments.length - 1">&thinsp;</template></template>
                                         </span>
                                     </div>
                                 </template>

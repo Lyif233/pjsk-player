@@ -65,27 +65,44 @@ createApp({
                 }
             }
 
-            // 2) 如果有 neteaseId，从 Meting API 获取音频和歌手信息
-            if (neteaseId) {
-                try {
-                    const resp = await fetch(`https://meting.mikus.ink/api?server=netease&type=song&id=${neteaseId}`);
-                    if (resp.ok) {
-                        const apiData = await resp.json();
-                        if (apiData && apiData.length > 0) {
-                            const songInfo = apiData[0];
-                            // 覆盖音频链接和歌手信息
-                            audioSrc.value = songInfo.url;
-                            songArtist.value = songInfo.author;
-                            // 如果本地没有封面，也可以用网易云的封面
-                            if (!coverUrl.value) {
-                                coverUrl.value = songInfo.pic;
-                            }
-                        }
-                    }
-                } catch (e) {
-                    console.warn('Fetch Meting API failed:', e);
-                }
-            }
+            // // 2) 如果有 neteaseId，从 Meting API 获取音频和歌手信息（暂注释）
+            // if (neteaseId) {
+            //     try {
+            //         const resp = await fetch(`https://meting.mikus.ink/api?server=netease&type=song&id=${neteaseId}`);
+            //         if (resp.ok) {
+            //             const apiData = await resp.json();
+            //             if (apiData && apiData.length > 0) {
+            //                 const songInfo = apiData[0];
+            //                 // 覆盖音频链接
+            //                 audioSrc.value = songInfo.url;
+            //                 
+            //                 // 尝试从 title 中提取 (feat. xxx) 作为歌手名
+            //                 const featMatch = songInfo.title.match(/\(feat\.\s*(.+?)\)/i);
+            //                 if (featMatch && featMatch[1]) {
+            //                     songArtist.value = featMatch[1].trim();
+            //                 } else if (songInfo.author) {
+            //                     // 如果 title 中没有 feat，则回退到处理 author 字段
+            //                     const authors = songInfo.author.split('/').map(s => s.trim());
+            //                     if (authors.length > 1) {
+            //                         if (!authors[0].includes('25時')) {
+            //                             authors.shift();
+            //                         }
+            //                         songArtist.value = authors.join(' / ');
+            //                     } else {
+            //                         songArtist.value = songInfo.author;
+            //                     }
+            //                 }
+            //                 
+            //                 // 如果本地没有封面，也可以用网易云的封面
+            //                 if (!coverUrl.value) {
+            //                     coverUrl.value = songInfo.pic;
+            //                 }
+            //             }
+            //         }
+            //     } catch (e) {
+            //         console.warn('Fetch Meting API failed:', e);
+            //     }
+            // }
 
             // 3) 如果还没有歌词，尝试从 lyrics/[id].xlrc 加载
             if (!xlrcText.value) {
