@@ -58,6 +58,9 @@
                             <path fill="currentColor" d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>
                         </svg>
                     </div>
+                    <div class="controls-row">
+                        <button class="control-btn" :class="{ active: showTranslation }" @click="toggleTranslation" title="切换翻译">译</button>
+                    </div>
                     <div v-if="audioError" style="color:#e55;font-size:12px;margin-top:6px;">{{ audioError }}</div>
                 </div>
             </div>
@@ -113,6 +116,11 @@
                                         </template>
                                     </div>
                                 </template>
+
+                                <!-- 翻译文本 -->
+                                <div class="lyric-translation" v-if="showTranslation && line.translation">
+                                    {{ line.translation }}
+                                </div>
 
                             </template>
                         </div>

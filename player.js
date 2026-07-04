@@ -36,6 +36,8 @@ createApp({
         const lyricsBox = ref(null);
 
         const xlrcText = ref(''); // 原始歌词文本
+        const trText = ref('');   // 翻译歌词文本
+        const showTranslation = ref(localStorage.getItem('pjsk_show_translation') !== 'false'); // 默认开启翻译
         const dynamicConfig = ref(null); // 动态配置：{ colors: {}, charas: {}, charColors: {} } 覆盖
         const configReady = ref(false); // 配置是否准备就绪
 
@@ -116,6 +118,32 @@ createApp({
                 }
             }
 
+            // 3.5) 加载翻译：优先本地 .tr.xlrc，否则从 Meting API 提取
+            let trLoaded = false;
+            try {
+                const respTr = await fetch('lyrics/' + songId + '.tr.xlrc');
+                if (respTr.ok) {
+                    trText.value = await respTr.text();
+                    trLoaded = true;
+                }
+            } catch (e) {
+                // 本地翻译文件不存在，忽略
+            }
+
+            // 3.6) 如果本地没有翻译且有 neteaseId，从 Meting API 获取
+            if (!trLoaded && neteaseId) {
+                try {
+                    const resp = await fetch(`https://meting.mikus.ink/api?server=netease&type=lrc&id=${encodeURIComponent(neteaseId)}`);
+                    if (resp.ok) {
+                        const apiLrc = await resp.text();
+                        // 从 API 歌词中提取翻译，生成标准 LRC 格式
+                        trText.value = extractTranslation(apiLrc);
+                    }
+                } catch (e) {
+                    console.warn('Fetch translation from Meting API failed:', e);
+                }
+            }
+
             // 4) 尝试从歌词头部解析角色映射
             const headersOk = tryParseHeaders(xlrcText.value || '');
             if (headersOk) {
@@ -141,6 +169,77 @@ createApp({
         })();
 
         /**
+         * 从 Meting API 返回的混合歌词中提取翻译，生成标准 LRC 格式文本
+         * API 返回格式：翻译可能在同一行末尾 (翻译) 或下一行 (翻译)
+         * @param {string} rawLrc API 返回的原始歌词文本
+         * @returns {string} 标准 LRC 格式的翻译文本
+         */
+        function extractTranslation(rawLrc) {
+            const lines = rawLrc.split('\n');
+            const result = [];
+            const timeRegex = /^\[(\d{2}:\d{2}(?:\.\d{1,3})?)\]/;
+
+            for (let i = 0; i < lines.length; i++) {
+                const line = lines[i].trim();
+                const timeMatch = line.match(timeRegex);
+                if (!timeMatch) {
+                    // 无时间戳的行：检查是否是 (翻译) 格式
+                    const pureTranslation = line.match(/^\((.+)\)$/);
+                    if (pureTranslation && result.length > 0) {
+                        const last = result[result.length - 1];
+                        if (last.text) {
+                            last.text += ' ' + pureTranslation[1];
+                        } else {
+                            last.text = pureTranslation[1];
+                        }
+                    }
+                    continue;
+                }
+
+                const timestamp = timeMatch[1];
+                const content = line.substring(timeMatch[0].length).trim();
+                if (!content) continue;
+
+                // 检查行内是否有 (翻译) 在末尾
+                const inlineMatch = content.match(/^(.+?)\s*\((.+)\)$/);
+                if (inlineMatch) {
+                    result.push({ timestamp, text: inlineMatch[2] });
+                } else {
+                    // 没有行内翻译，先占位，等下一行可能是 (翻译)
+                    result.push({ timestamp, text: '' });
+                }
+            }
+
+            return result
+                .filter(r => r.text)
+                .map(r => `[${r.timestamp}]${r.text}`)
+                .join('\n');
+        }
+
+        /**
+         * 将翻译碎片合并为指定数量的段落
+         * 尽量按标点分割点均匀分配
+         * @param {string[]} parts 分割后的翻译碎片
+         * @param {number} count 目标段落数
+         * @returns {string[]} 合并后的段落数组
+         */
+        function mergeTranslationParts(parts, count) {
+            if (parts.length <= count) {
+                // 碎片数 <= 目标数，直接返回（不足的部分为空）
+                return parts;
+            }
+            // 将碎片均匀分配到 count 个桶中
+            const result = [];
+            const perBucket = parts.length / count;
+            for (let i = 0; i < count; i++) {
+                const start = Math.round(i * perBucket);
+                const end = Math.round((i + 1) * perBucket);
+                result.push(parts.slice(start, end).join(''));
+            }
+            return result;
+        }
+
+        /**
          * 解析 xlrc 歌词文本
          * 将原始文本解析为包含时间、文本、角色、颜色等信息的对象数组
          */
@@ -150,6 +249,20 @@ createApp({
             const lines = xlrcText.value.trim().split('\n');
             let lastIdSet = new Set();
             const result = [];
+
+            // 解析翻译文本
+            const trLines = [];
+            if (trText.value) {
+                const trRawLines = trText.value.trim().split('\n');
+                trRawLines.forEach(line => {
+                    const m = line.match(lineRegex);
+                    if (m) {
+                        const time = parseInt(m[1], 10) * 60 + parseFloat(m[2]);
+                        const text = m[3].trim();
+                        if (text) trLines.push({ time, text });
+                    }
+                });
+            }
 
             /**
              * 合并多个 ID 的所有角色名（去重）
@@ -246,6 +359,68 @@ createApp({
                     });
                 }
             });
+
+            // 匹配翻译
+            if (trLines.length > 0) {
+                // 策略：按时间顺序，为每条翻译行确定它覆盖的原词范围
+                // 翻译行 i 覆盖的时间范围：[trLines[i].time, trLines[i+1].time)
+                const nonGapIndices = [];
+                for (let i = 0; i < result.length; i++) {
+                    if (!result[i].isGap) nonGapIndices.push(i);
+                }
+
+                let origPtr = 0; // 指向 nonGapIndices 的指针
+
+                for (let ti = 0; ti < trLines.length; ti++) {
+                    const tr = trLines[ti];
+                    const trTime = tr.time;
+                    // 下一条翻译的时间作为当前翻译的结束边界
+                    const nextTrTime = ti + 1 < trLines.length ? trLines[ti + 1].time : Infinity;
+
+                    // 收集属于这条翻译时间范围内的原词行
+                    const covered = [];
+                    while (origPtr < nonGapIndices.length) {
+                        const idx = nonGapIndices[origPtr];
+                        const origTime = result[idx].time + 0.3; // 加回提前的 0.3s
+                        if (origTime < trTime - 1.5) {
+                            // 原词时间远早于翻译，跳过
+                            origPtr++;
+                            continue;
+                        }
+                        if (origTime >= nextTrTime - 0.5) {
+                            // 原词时间已经属于下一条翻译了，停止
+                            break;
+                        }
+                        covered.push(idx);
+                        origPtr++;
+                    }
+
+                    if (covered.length === 0) continue;
+
+                    if (covered.length === 1) {
+                        result[covered[0]].translation = tr.text;
+                    } else {
+                        // 多条原词对应一条翻译，尝试分句
+                        const parts = tr.text
+                            .split(/\s+|(?<=[，。！？、；：])/g)
+                            .map(s => s.trim())
+                            .filter(Boolean);
+
+                        const merged = mergeTranslationParts(parts, covered.length);
+
+                        if (merged.length === covered.length) {
+                            covered.forEach((idx, i) => {
+                                result[idx].translation = merged[i];
+                            });
+                        } else {
+                            // 分句失败，所有原词共享
+                            covered.forEach(idx => {
+                                result[idx].translation = tr.text;
+                            });
+                        }
+                    }
+                }
+            }
 
             parsedLyrics.value = result;
         }
@@ -423,11 +598,33 @@ createApp({
         function centerLine(el) {
             const box = lyricsBox.value;
             if (!box) return;
-            // 以 .lyric-text 顶端为基准
-            const LINE_H = 64; // 40px * 1.6 line-height
+            const LINE_H = 64;
             const textEl = el.querySelector('.lyric-text');
             const targetTop = (textEl ? textEl.offsetTop : el.offsetTop + 10) - LINE_H * 2;
-            box.scrollTo({ top: targetTop, behavior: 'smooth' });
+            smoothScrollTo(box, targetTop, 500);
+        }
+
+        /**
+         * 自定义缓动滚动
+         * @param {HTMLElement} el 滚动容器
+         * @param {number} to 目标 scrollTop
+         * @param {number} duration 动画时长（ms）
+         */
+        function smoothScrollTo(el, to, duration) {
+            const start = el.scrollTop;
+            const diff = to - start;
+            if (Math.abs(diff) < 1) return;
+            const startTime = performance.now();
+
+            function step(now) {
+                const elapsed = now - startTime;
+                const t = Math.min(elapsed / duration, 1);
+                // ease-out cubic
+                const ease = 1 - Math.pow(1 - t, 3);
+                el.scrollTop = start + diff * ease;
+                if (t < 1) requestAnimationFrame(step);
+            }
+            requestAnimationFrame(step);
         }
 
         /**
@@ -489,6 +686,13 @@ createApp({
             });
         });
 
+        function toggleTranslation() {
+            showTranslation.value = !showTranslation.value;
+            localStorage.setItem('pjsk_show_translation', showTranslation.value);
+            // 切换翻译显示后，歌词高度会变化，需要重新计算滚动位置
+            scrollToCurrent();
+        }
+
         return {
             avatars,
             launched,
@@ -500,8 +704,10 @@ createApp({
             isPlaying, audioLoaded, audioError,
             audioPlayer, lyricsBox,
             xlrcText, configReady,
+            showTranslation,
             formatTime,
             togglePlay,
+            toggleTranslation,
             onAudioError,
             onLoadedMeta,
             onTimeUpdate, onEnded,

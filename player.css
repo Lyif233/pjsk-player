@@ -178,6 +178,40 @@ body::before {
     transform: translateY(-36px) scale(0.95);
 }
 
+.controls-row {
+    display: flex;
+    justify-content: center;
+    gap: 12px;
+    margin-top: -16px;
+}
+
+.control-btn {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    color: var(--muted);
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    cursor: pointer;
+    font-size: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s;
+}
+
+.control-btn:hover {
+    background: rgba(255, 255, 255, 0.15);
+    color: #fff;
+}
+
+.control-btn.active {
+    background: rgba(255, 255, 255, 0.2);
+    border-color: rgba(255, 255, 255, 0.5);
+    color: #fff;
+    box-shadow: 0 0 8px rgba(255, 255, 255, 0.2);
+}
+
 /* ── 右侧：歌词面板 ── */
 .right-panel {
     flex: 1;
@@ -232,15 +266,13 @@ body::before {
 /* ── 头像 ── */
 .avatars {
     display: flex;
-    gap: 10px;
-    margin-bottom: 8px;
+    gap: 8px;
 }
 
 .avatars .avatar-ring {
-    width: 48px;
-    height: 48px;
+    width: 40px;
+    height: 40px;
     border-radius: 50%;
-    padding: 3px;
     background: var(--avatar-color, #555);
     flex-shrink: 0;
 }
@@ -279,12 +311,12 @@ body::before {
 }
 
 /* ── 歌词文字 ── */
-/* 始终以 40px 排版，保证布局稳定永不换行重排 */
+/* 始终以 36px 排版，保证布局稳定永不换行重排 */
 .lyric-text {
-    font-size: 40px;
+    font-size: 36px;
     font-weight: 600;
     letter-spacing: 1px;
-    line-height: 1.6;
+    line-height: 1.5;
     white-space: normal;
     word-break: keep-all;
     line-break: strict;
@@ -293,9 +325,26 @@ body::before {
     transition: transform 0.5s ease;
 }
 
-/* 非激活行视觉缩小到 36px 效果（不影响布局） */
+/* 非激活行视觉缩小到约 32px 效果（不影响布局） */
 .lyric-line:not(.active) .lyric-text {
     transform: scale(0.9);
+}
+
+/* 翻译文本样式 */
+.lyric-translation {
+    font-size: 20px;
+    font-weight: 400;
+    color: rgba(255, 255, 255, 0.6);
+    line-height: 1.3;
+    white-space: normal;
+    word-break: keep-all;
+    line-break: strict;
+    overflow-wrap: break-word;
+    transition: color 0.5s ease;
+}
+
+.lyric-line:not(.active) .lyric-translation {
+    color: rgba(255, 255, 255, 0.4);
 }
 
 .lyric-text.gradient-text {
