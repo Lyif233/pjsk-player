@@ -24,6 +24,7 @@ createApp({
         const audioSrc = ref('');
         const parsedLyrics = ref([]); // 解析后的歌词数组
         const currentIndex = ref(-1); // 当前高亮的歌词行索引
+        const harmonyActiveIndices = ref(new Set()); // 当前同时点亮的和声行索引集合
         const currentTime = ref(0);   // 当前播放时间
         const duration = ref(0);      // 音频总时长
         const progressPercent = ref(0); // 播放进度百分比
@@ -37,6 +38,7 @@ createApp({
 
         const xlrcText = ref(''); // 原始歌词文本
         const trText = ref('');   // 翻译歌词文本
+        const trCredit = ref(''); // 翻译署名信息
         const showTranslation = ref(localStorage.getItem('pjsk_show_translation') !== 'false'); // 默认开启翻译
         const dynamicConfig = ref(null); // 动态配置：{ colors: {}, charas: {}, charColors: {} } 覆盖
         const configReady = ref(false); // 配置是否准备就绪
@@ -118,30 +120,14 @@ createApp({
                 }
             }
 
-            // 3.5) 加载翻译：优先本地 .tr.xlrc，否则从 Meting API 提取
-            let trLoaded = false;
+            // 3.5) 加载本地翻译文件 .tr.xlrc
             try {
                 const respTr = await fetch('lyrics/' + songId + '.tr.xlrc');
                 if (respTr.ok) {
                     trText.value = await respTr.text();
-                    trLoaded = true;
                 }
             } catch (e) {
-                // 本地翻译文件不存在，忽略
-            }
-
-            // 3.6) 如果本地没有翻译且有 neteaseId，从 Meting API 获取
-            if (!trLoaded && neteaseId) {
-                try {
-                    const resp = await fetch(`https://meting.mikus.ink/api?server=netease&type=lrc&id=${encodeURIComponent(neteaseId)}`);
-                    if (resp.ok) {
-                        const apiLrc = await resp.text();
-                        // 从 API 歌词中提取翻译，生成标准 LRC 格式
-                        trText.value = extractTranslation(apiLrc);
-                    }
-                } catch (e) {
-                    console.warn('Fetch translation from Meting API failed:', e);
-                }
+                // 翻译文件不存在，忽略
             }
 
             // 4) 尝试从歌词头部解析角色映射
@@ -167,54 +153,6 @@ createApp({
                 audioLoaded.value = true;
             }
         })();
-
-        /**
-         * 从 Meting API 返回的混合歌词中提取翻译，生成标准 LRC 格式文本
-         * API 返回格式：翻译可能在同一行末尾 (翻译) 或下一行 (翻译)
-         * @param {string} rawLrc API 返回的原始歌词文本
-         * @returns {string} 标准 LRC 格式的翻译文本
-         */
-        function extractTranslation(rawLrc) {
-            const lines = rawLrc.split('\n');
-            const result = [];
-            const timeRegex = /^\[(\d{2}:\d{2}(?:\.\d{1,3})?)\]/;
-
-            for (let i = 0; i < lines.length; i++) {
-                const line = lines[i].trim();
-                const timeMatch = line.match(timeRegex);
-                if (!timeMatch) {
-                    // 无时间戳的行：检查是否是 (翻译) 格式
-                    const pureTranslation = line.match(/^\((.+)\)$/);
-                    if (pureTranslation && result.length > 0) {
-                        const last = result[result.length - 1];
-                        if (last.text) {
-                            last.text += ' ' + pureTranslation[1];
-                        } else {
-                            last.text = pureTranslation[1];
-                        }
-                    }
-                    continue;
-                }
-
-                const timestamp = timeMatch[1];
-                const content = line.substring(timeMatch[0].length).trim();
-                if (!content) continue;
-
-                // 检查行内是否有 (翻译) 在末尾
-                const inlineMatch = content.match(/^(.+?)\s*\((.+)\)$/);
-                if (inlineMatch) {
-                    result.push({ timestamp, text: inlineMatch[2] });
-                } else {
-                    // 没有行内翻译，先占位，等下一行可能是 (翻译)
-                    result.push({ timestamp, text: '' });
-                }
-            }
-
-            return result
-                .filter(r => r.text)
-                .map(r => `[${r.timestamp}]${r.text}`)
-                .join('\n');
-        }
 
         /**
          * 将翻译碎片合并为指定数量的段落
@@ -252,8 +190,19 @@ createApp({
 
             // 解析翻译文本
             const trLines = [];
+            trCredit.value = '';
             if (trText.value) {
                 const trRawLines = trText.value.trim().split('\n');
+                // 从尾部收集无时间戳的行作为 credit
+                const creditParts = [];
+                let i = trRawLines.length - 1;
+                while (i >= 0 && !lineRegex.test(trRawLines[i])) {
+                    const trimmed = trRawLines[i].trim();
+                    if (trimmed) creditParts.unshift(trimmed);
+                    i--;
+                }
+                trCredit.value = creditParts.join('\n');
+
                 trRawLines.forEach(line => {
                     const m = line.match(lineRegex);
                     if (m) {
@@ -308,7 +257,10 @@ createApp({
                 if (!m) return;
 
                 const time = parseInt(m[1], 10) * 60 + parseFloat(m[2]) - 0.4; // 提前 400ms
-                const rest = m[3].trim();
+                const rawRest = m[3].trim();
+                // 检测行末 ^ 标记（和声行）
+                const isHarmony = rawRest.endsWith('^');
+                const rest = isHarmony ? rawRest.slice(0, -1).trim() : rawRest;
                 if (!rest) { result.push({ time, text: '', isGap: true }); lastIdSet = new Set(); return; }
 
                 const dc = dynamicConfig.value || {};
@@ -336,6 +288,7 @@ createApp({
                         showAvatar, color: colorValue,
                         isGradient: typeof colorValue === 'string' && colorValue.startsWith('linear-gradient'),
                         chars: merged.chars, charColors: merged.charColors,
+                        isHarmony,
                     });
                 } else {
                     const segments = [];
@@ -356,6 +309,7 @@ createApp({
                         color: firstColor,
                         isGradient: typeof firstColor === 'string' && firstColor.startsWith('linear-gradient'),
                         chars: merged.chars, charColors: merged.charColors,
+                        isHarmony,
                     });
                 }
             });
@@ -422,6 +376,17 @@ createApp({
                 }
             }
 
+            // 后处理：为和声行（isHarmony）计算 harmonyOf
+            // 规则：和声行附着于它之前最近的一个非和声、非间奏行
+            for (let i = 0; i < result.length; i++) {
+                if (!result[i].isHarmony) continue;
+                let anchor = -1;
+                for (let j = i - 1; j >= 0; j--) {
+                    if (!result[j].isGap && !result[j].isHarmony) { anchor = j; break; }
+                }
+                result[i].harmonyOf = anchor; // -1 表示找不到主行（容错）
+            }
+
             parsedLyrics.value = result;
         }
 
@@ -471,7 +436,19 @@ createApp({
         }
 
         // 工具函数
-        
+
+        /**
+         * 比较两个 Set 是否内容相同
+         * @param {Set} a
+         * @param {Set} b
+         * @returns {boolean}
+         */
+        function setsEqual(a, b) {
+            if (a.size !== b.size) return false;
+            for (const v of a) if (!b.has(v)) return false;
+            return true;
+        }
+
         /**
          * 格式化时间（秒 -> mm:ss）
          * @param {number} s 秒数
@@ -536,16 +513,45 @@ createApp({
             const line = lyrics[idx];
 
             if (line.isGap) {
-                // 间奏：焦点停留在空行上
-                if (currentIndex.value !== idx) {
-                    currentIndex.value = idx;
-                    scrollToCurrent();
+                // 检查后面是否还有实词行
+                const hasMoreLyrics = lyrics.slice(idx + 1).some(l => !l.isGap);
+                if (hasMoreLyrics) {
+                    // 普通间奏：焦点移到间奏行但不高亮
+                    if (currentIndex.value !== idx) {
+                        currentIndex.value = idx;
+                        harmonyActiveIndices.value = new Set();
+                        scrollToCurrent();
+                    }
+                } else {
+                    // 最后的间奏：取消高亮，让最后一句实词变暗
+                    if (currentIndex.value !== -1) {
+                        currentIndex.value = -1;
+                        harmonyActiveIndices.value = new Set();
+                    }
                 }
             } else {
-                // 实词：正常高亮 + 滚动
-                if (idx !== currentIndex.value) {
-                    currentIndex.value = idx;
+                // 实词（含对唱行）：计算焦点主行和对唱激活集合
+                // 若当前行是对唱行（^），焦点保持在其 harmonyOf 主行，自身加入激活集合
+                const focusIdx = line.isHarmony ? line.harmonyOf : idx;
+
+                // 收集所有应当同时点亮的对唱行（harmonyOf === focusIdx，且时间已到）
+                const newHarmony = new Set();
+                for (let i = 0; i < lyrics.length; i++) {
+                    if (lyrics[i].isHarmony && lyrics[i].harmonyOf === focusIdx && lyrics[i].time <= t) {
+                        newHarmony.add(i);
+                    }
+                }
+
+                const focusChanged = focusIdx !== currentIndex.value;
+                const harmonyChanged = !setsEqual(newHarmony, harmonyActiveIndices.value);
+
+                if (focusChanged) {
+                    currentIndex.value = focusIdx;
+                    harmonyActiveIndices.value = newHarmony;
                     scrollToCurrent();
+                } else if (harmonyChanged) {
+                    // 焦点未变但对唱行新增（对唱行时间刚到）
+                    harmonyActiveIndices.value = newHarmony;
                 }
             }
         }
@@ -555,6 +561,8 @@ createApp({
          */
         function onEnded() {
             progressPercent.value = 100;
+            currentIndex.value = -1;
+            harmonyActiveIndices.value = new Set();
         }
 
         /**
@@ -698,13 +706,13 @@ createApp({
             launched,
             songTitle, songArtist,
             parsedLyrics,
-            currentIndex,
+            currentIndex, harmonyActiveIndices,
             currentTime, duration, progressPercent,
             coverUrl, audioSrc,
             isPlaying, audioLoaded, audioError,
             audioPlayer, lyricsBox,
             xlrcText, configReady,
-            showTranslation,
+            showTranslation, trCredit,
             formatTime,
             togglePlay,
             toggleTranslation,

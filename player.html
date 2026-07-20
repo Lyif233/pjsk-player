@@ -76,7 +76,7 @@
                     <!-- 歌词内容 -->
                     <div class="lyrics-inner" v-else>
                         <div v-for="(line, index) in parsedLyrics" :key="index"
-                            :class="['lyric-line', { active: currentIndex === index }]" 
+                            :class="['lyric-line', { active: currentIndex === index, 'harmony-active': harmonyActiveIndices.has(index) }]" 
                             @click="!line.isGap && playFrom(line.time)">
 
                             <template v-if="line.isGap"></template>
@@ -123,6 +123,10 @@
                                 </div>
 
                             </template>
+                        </div>
+                        <!-- 翻译署名信息 -->
+                        <div class="lyric-credit" v-if="showTranslation && trCredit">
+                            {{ trCredit }}
                         </div>
                     </div>
                 </div>

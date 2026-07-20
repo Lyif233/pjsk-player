@@ -263,6 +263,95 @@
             justify-content: flex-end;
         }
 
+        /* ── 弹窗 ── */
+        .modal-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.6);
+            z-index: 100;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .modal-overlay.open {
+            display: flex;
+        }
+
+        .modal {
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 24px;
+            width: 560px;
+            max-width: 90vw;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .modal h3 {
+            font-size: 15px;
+            font-weight: 600;
+            color: var(--text);
+        }
+
+        .modal p {
+            font-size: 12px;
+            color: var(--muted);
+            line-height: 1.6;
+        }
+
+        .modal textarea {
+            width: 100%;
+            height: 260px;
+            background: #2a2a3a;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            color: var(--text);
+            font-size: 14px;
+            font-family: inherit;
+            padding: 10px 12px;
+            resize: vertical;
+            outline: none;
+            line-height: 1.6;
+        }
+
+        .modal textarea:focus {
+            border-color: var(--accent);
+        }
+
+        .modal-actions {
+            display: flex;
+            justify-content: flex-end;
+            gap: 8px;
+        }
+
+        .modal-actions button {
+            background: var(--accent);
+            border: 1px solid var(--accent);
+            color: #fff;
+            padding: 6px 20px;
+            border-radius: 6px;
+            font-size: 14px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        .modal-actions button:hover {
+            background: var(--accent-light);
+        }
+
+        .modal-actions button.cancel {
+            background: #3a3a4a;
+            border-color: var(--border);
+        }
+
+        .modal-actions button.cancel:hover {
+            background: #4a4a5a;
+        }
+
         /* ── 快捷键提示 ── */
         .shortcuts {
             padding: 8px 20px;
@@ -300,9 +389,29 @@
         <button id="btnFetch" onclick="fetchTranslation()" disabled>获取翻译</button>
         <button id="btnPasteTr" onclick="showPasteTrArea()" disabled>粘贴翻译</button>
         <div class="sep"></div>
+        <label>Credit：</label>
+        <input id="creditInput" type="text" placeholder="时轴:离什么帆 / 翻译:xxx" style="width:220px">
+        <div class="sep"></div>
         <button id="btnExport" onclick="exportLrc()" disabled>导出 .tr.xlrc</button>
         <button id="btnCopy" onclick="copyLrc()" disabled>复制到剪贴板</button>
         <span class="status" id="statusText"></span>
+    </div>
+
+    <!-- 粘贴翻译弹窗 -->
+    <div class="modal-overlay" id="pasteTrModal" onclick="onModalOverlayClick(event)">
+        <div class="modal">
+            <h3>粘贴翻译</h3>
+            <p>支持三种格式：<br>
+                ① B站专栏格式（日文行 + 中文行交替，自动提取翻译行）<br>
+                ② LRC 格式（带 <code>[mm:ss]</code> 时间戳，按时间匹配）<br>
+                ③ 纯文本（每行对应一句原词，按顺序填入）
+            </p>
+            <textarea id="pasteTrInput" placeholder="在此粘贴翻译内容..."></textarea>
+            <div class="modal-actions">
+                <button class="cancel" onclick="hidePasteTrModal()">取消</button>
+                <button onclick="applyPasteTr()">确定</button>
+            </div>
+        </div>
     </div>
 
     <div class="editor" id="editorArea">
@@ -316,13 +425,7 @@
                     <button onclick="hidePasteArea()" style="background:#555;border-color:#555;">取消</button>
                 </div>
             </div>
-            <div class="paste-area" id="pasteTrArea" style="display:none">
-                <textarea id="pasteTrInput" placeholder="在此粘贴翻译文本（LRC 格式或纯文本，每行对应一句原词）..."></textarea>
-                <div class="paste-actions">
-                    <button onclick="loadFromPasteTr()">应用翻译</button>
-                    <button onclick="hidePasteTrArea()" style="background:#555;border-color:#555;">取消</button>
-                </div>
-            </div>
+
         </div>
     </div>
 
@@ -381,6 +484,7 @@
             currentSongId = songId;
             currentNeteaseId = song.neteaseId || '';
             document.getElementById('neteaseIdInput').value = currentNeteaseId;
+            document.getElementById('creditInput').value = ''; // 清空 Credit
 
             setStatus('加载歌词中...');
 
@@ -424,11 +528,111 @@
         }
 
         function showPasteTrArea() {
-            document.getElementById('pasteTrArea').style.display = '';
+            document.getElementById('pasteTrModal').classList.add('open');
+            document.getElementById('pasteTrInput').value = '';
+            setTimeout(() => document.getElementById('pasteTrInput').focus(), 50);
         }
 
-        function hidePasteTrArea() {
-            document.getElementById('pasteTrArea').style.display = 'none';
+        function hidePasteTrModal() {
+            document.getElementById('pasteTrModal').classList.remove('open');
+        }
+
+        function onModalOverlayClick(e) {
+            if (e.target === document.getElementById('pasteTrModal')) hidePasteTrModal();
+        }
+
+        function applyPasteTr() {
+            loadFromPasteTr();
+            hidePasteTrModal();
+        }
+
+        // ── 文本相似度工具函数 ──
+
+        // 提取字符集合（去除空白和标点，用于相似度计算）
+        function textToChars(s) {
+            return s.replace(/[\s\u3000\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65\u3001-\u303f\u0021-\u002f\u003a-\u0040\u005b-\u0060\u007b-\u007e]/g, '');
+        }
+
+        // 计算两个字符串的字符级 Jaccard 相似度（考虑重复字符）
+        function similarity(a, b) {
+            const ca = textToChars(a);
+            const cb = textToChars(b);
+            if (!ca && !cb) return 1;
+            if (!ca || !cb) return 0;
+            // 统计字符频次
+            const freq = (s) => {
+                const m = {};
+                for (const c of s) m[c] = (m[c] || 0) + 1;
+                return m;
+            };
+            const fa = freq(ca), fb = freq(cb);
+            let inter = 0, union = 0;
+            const keys = new Set([...Object.keys(fa), ...Object.keys(fb)]);
+            for (const k of keys) {
+                const a = fa[k] || 0, b = fb[k] || 0;
+                inter += Math.min(a, b);
+                union += Math.max(a, b);
+            }
+            return union === 0 ? 0 : inter / union;
+        }
+
+        // 将翻译对（srcText → trText）通过相似度匹配嵌入到 lines 中
+        // pairs: [{src, tr}]，src 是日文原文，tr 是中文翻译
+        function applyByTextSimilarity(pairs) {
+            const lyricsLines = lines.filter(l => !l.isGap);
+            if (!lyricsLines.length || !pairs.length) return;
+
+            const THRESHOLD = 0.15;
+            const MAX_WINDOW = 4; // 最多合并几行来匹配
+            let searchStart = 0;
+
+            for (const pair of pairs) {
+                const srcClean = textToChars(pair.src);
+                if (!srcClean) continue;
+
+                let bestScore = -1;
+                let bestWindowStart = -1; // 匹配窗口的第一行索引
+
+                // 枚举起始行和窗口大小，找相似度最高的连续窗口
+                for (let i = searchStart; i < lyricsLines.length; i++) {
+                    let merged = '';
+                    for (let w = 1; w <= MAX_WINDOW && i + w - 1 < lyricsLines.length; w++) {
+                        merged += lyricsLines[i + w - 1].text;
+                        const score = similarity(pair.src, merged);
+                        if (score > bestScore) {
+                            bestScore = score;
+                            bestWindowStart = i;
+                        }
+                    }
+                    if (bestScore > 0.85) break; // 足够好就停止
+                }
+
+                if (bestWindowStart >= searchStart && bestScore >= THRESHOLD) {
+                    // 整句翻译放到窗口第一行（时间最早的行）
+                    const target = lyricsLines[bestWindowStart];
+                    if (target.translation) {
+                        target.translation += ' ' + pair.tr;
+                    } else {
+                        target.translation = pair.tr;
+                    }
+                    searchStart = bestWindowStart + 1;
+                }
+            }
+        }
+
+        // 从候选行中找出与 src 字符重叠最多的行，返回其在 lyricsLines 中的索引
+        // candidates: lyricsLines 的子数组，startIdx: 第一个候选行在 lyricsLines 中的索引
+        function pickBestSubLine(src, candidates, startIdx) {
+            let best = startIdx;
+            let bestScore = -1;
+            for (let j = 0; j < candidates.length; j++) {
+                const s = similarity(src, candidates[j].text);
+                if (s > bestScore) {
+                    bestScore = s;
+                    best = startIdx + j;
+                }
+            }
+            return best;
         }
 
         function loadFromPasteTr() {
@@ -440,21 +644,36 @@
                 // LRC 格式，用时间匹配
                 applyTranslation(text);
             } else {
-                // 纯文本，按行顺序对应到非间奏行
-                const trLines = text.split('\n').map(s => s.trim());
-                let trIdx = 0;
-                for (let i = 0; i < lines.length && trIdx < trLines.length; i++) {
-                    if (lines[i].isGap) continue;
-                    if (trLines[trIdx]) {
-                        lines[i].translation = trLines[trIdx];
+                // 过滤掉空行，得到非空行列表
+                const nonEmptyLines = text.split('\n').map(s => s.trim()).filter(Boolean);
+
+                // 检测是否为 B站专栏格式：日文行 + 中文行交替
+                // 判断：非空行数量为偶数，且奇数行含日文字符，偶数行含中文字符
+                const isBilibiliFormat = nonEmptyLines.length >= 2 &&
+                    nonEmptyLines.length % 2 === 0 &&
+                    nonEmptyLines.some((l, i) => i % 2 === 0 && /[\u3040-\u30ff\u4e00-\u9fff]/.test(l)) &&
+                    nonEmptyLines.some((l, i) => i % 2 === 1 && /[\u4e00-\u9fff]/.test(l));
+
+                if (isBilibiliFormat) {
+                    // 构建翻译对，用文本相似度匹配
+                    const pairs = [];
+                    for (let i = 0; i + 1 < nonEmptyLines.length; i += 2) {
+                        pairs.push({ src: nonEmptyLines[i], tr: nonEmptyLines[i + 1] });
                     }
-                    trIdx++;
+                    applyByTextSimilarity(pairs);
+                } else {
+                    // 纯文本，按序嵌入（每行对应一句非间奏歌词）
+                    let trIdx = 0;
+                    for (let i = 0; i < lines.length && trIdx < nonEmptyLines.length; i++) {
+                        if (lines[i].isGap) continue;
+                        lines[i].translation = nonEmptyLines[trIdx];
+                        trIdx++;
+                    }
                 }
             }
 
             renderEditor();
-            hidePasteTrArea();
-            setStatus('已从粘贴文本应用翻译');
+            setStatus('已应用翻译');
         }
 
         function loadFromPaste() {
@@ -501,14 +720,21 @@
         function applyTranslation(lrcText) {
             const lineRegex = /\[(\d{2}):(\d{2}(?:\.\d{1,3})?)\](.*)/;
             const trLines = [];
+            let creditText = '';
             lrcText.trim().split('\n').forEach(raw => {
                 const m = raw.match(lineRegex);
                 if (m) {
                     const time = parseInt(m[1], 10) * 60 + parseFloat(m[2]);
                     const text = m[3].trim();
                     if (text) trLines.push({ time, text });
+                } else if (raw.trim() && !raw.startsWith('[')) {
+                    creditText = raw.trim();
                 }
             });
+
+            if (creditText) {
+                document.getElementById('creditInput').value = creditText;
+            }
 
             // 就近匹配
             for (const tr of trLines) {
@@ -543,6 +769,10 @@
                 const resp = await fetch(`https://meting.mikus.ink/api?server=netease&type=lrc&id=${encodeURIComponent(nid)}`);
                 if (!resp.ok) throw new Error('API 请求失败');
                 const rawLrc = await resp.text();
+                
+                // 网易云 API 通常不返回译者信息，直接使用固定格式
+                document.getElementById('creditInput').value = `时轴:离什么帆 / 翻译:`;
+
                 const translations = extractTranslation(rawLrc);
                 applyTranslation(translations);
                 renderEditor();
@@ -699,7 +929,8 @@
                         lines[nextIdx].translation = newVal;
                         // 聚焦到下一行开头
                         nextInput.focus();
-                        nextInput.setSelectionRange(0, 0);
+                        // 用 setTimeout 确保 focus 完成后再设置光标位置
+                        setTimeout(() => nextInput.setSelectionRange(after.length, after.length), 0);
                     }
                 }
             } else if (e.key === 'Backspace' && input.selectionStart === 0 && input.selectionEnd === 0) {
@@ -758,11 +989,17 @@
                 if (line.isGap || !line.translation.trim()) return;
                 output.push(`[${line.timeStr}]${line.translation.trim()}`);
             });
+            
+            const credit = document.getElementById('creditInput').value.trim();
+            if (credit) {
+                output.push(credit);
+            }
+            
             return output.join('\n');
         }
 
         // ── 导出文件 ──
-        function exportLrc() {
+        async function exportLrc() {
             const lrc = generateLrc();
             if (!lrc) {
                 setStatus('没有翻译内容可导出');
@@ -770,6 +1007,27 @@
             }
 
             const filename = currentSongId ? `${currentSongId}.tr.xlrc` : 'translation.tr.xlrc';
+
+            // 优先使用 File System Access API，支持直接写入指定路径
+            if (window.showSaveFilePicker) {
+                try {
+                    const handle = await window.showSaveFilePicker({
+                        suggestedName: filename,
+                        startIn: 'downloads',
+                        types: [{ description: 'XLRC 翻译文件', accept: { 'text/plain': ['.xlrc'] } }]
+                    });
+                    const writable = await handle.createWritable();
+                    await writable.write(lrc);
+                    await writable.close();
+                    setStatus(`已保存 ${handle.name}`);
+                    return;
+                } catch (e) {
+                    if (e.name === 'AbortError') return; // 用户取消
+                    // 降级到普通下载
+                }
+            }
+
+            // 降级：普通下载
             const blob = new Blob([lrc], { type: 'text/plain;charset=utf-8' });
             const a = document.createElement('a');
             a.href = URL.createObjectURL(blob);

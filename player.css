@@ -255,11 +255,17 @@ body::before {
     opacity: 1;
 }
 
+/* 对唱行：与主行同时点亮，样式与普通激活行相同 */
+.lyric-line.harmony-active {
+    opacity: 1;
+}
+
 .lyric-line:hover {
     opacity: 0.6;
 }
 
-.lyric-line.active:hover {
+.lyric-line.active:hover,
+.lyric-line.harmony-active:hover {
     opacity: 1;
 }
 
@@ -273,6 +279,7 @@ body::before {
     width: 40px;
     height: 40px;
     border-radius: 50%;
+    padding: 3px;
     background: var(--avatar-color, #555);
     flex-shrink: 0;
 }
@@ -326,7 +333,7 @@ body::before {
 }
 
 /* 非激活行视觉缩小到约 32px 效果（不影响布局） */
-.lyric-line:not(.active) .lyric-text {
+.lyric-line:not(.active):not(.harmony-active) .lyric-text {
     transform: scale(0.9);
 }
 
@@ -340,11 +347,25 @@ body::before {
     word-break: keep-all;
     line-break: strict;
     overflow-wrap: break-word;
-    transition: color 0.5s ease;
+    transition: color 0.5s ease, margin-top 0.5s ease;
+    margin-top: 8px;
+    margin-left: 2px;
 }
 
 .lyric-line:not(.active) .lyric-translation {
     color: rgba(255, 255, 255, 0.4);
+    margin-top: -2px;
+}
+
+/* 翻译署名信息 */
+.lyric-credit {
+    font-size: 20px;
+    font-weight: 400;
+    color: rgba(255, 255, 255, 0.6);
+    line-height: 1.3;
+    text-align: center;
+    padding: 40px 0 20px;
+    white-space: pre-line;
 }
 
 .lyric-text.gradient-text {
