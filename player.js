@@ -314,64 +314,23 @@ createApp({
                 }
             });
 
-            // 匹配翻译
+            // 匹配翻译：翻译时间轴与原词时间轴相同，直接精确匹配
             if (trLines.length > 0) {
-                // 策略：按时间顺序，为每条翻译行确定它覆盖的原词范围
-                // 翻译行 i 覆盖的时间范围：[trLines[i].time, trLines[i+1].time)
-                const nonGapIndices = [];
-                for (let i = 0; i < result.length; i++) {
-                    if (!result[i].isGap) nonGapIndices.push(i);
-                }
-
-                let origPtr = 0; // 指向 nonGapIndices 的指针
-
-                for (let ti = 0; ti < trLines.length; ti++) {
-                    const tr = trLines[ti];
-                    const trTime = tr.time;
-                    // 下一条翻译的时间作为当前翻译的结束边界
-                    const nextTrTime = ti + 1 < trLines.length ? trLines[ti + 1].time : Infinity;
-
-                    // 收集属于这条翻译时间范围内的原词行
-                    const covered = [];
-                    while (origPtr < nonGapIndices.length) {
-                        const idx = nonGapIndices[origPtr];
-                        const origTime = result[idx].time + 0.3; // 加回提前的 0.3s
-                        if (origTime < trTime - 1.5) {
-                            // 原词时间远早于翻译，跳过
-                            origPtr++;
-                            continue;
+                // 为每条翻译行找时间戳最接近的原词行（容差 1.5s），精确匹配
+                for (const tr of trLines) {
+                    let bestIdx = -1;
+                    let bestDiff = Infinity;
+                    for (let i = 0; i < result.length; i++) {
+                        if (result[i].isGap) continue;
+                        const origTime = result[i].time + 0.4; // 加回提前的 400ms
+                        const diff = Math.abs(origTime - tr.time);
+                        if (diff < bestDiff) {
+                            bestDiff = diff;
+                            bestIdx = i;
                         }
-                        if (origTime >= nextTrTime - 0.5) {
-                            // 原词时间已经属于下一条翻译了，停止
-                            break;
-                        }
-                        covered.push(idx);
-                        origPtr++;
                     }
-
-                    if (covered.length === 0) continue;
-
-                    if (covered.length === 1) {
-                        result[covered[0]].translation = tr.text;
-                    } else {
-                        // 多条原词对应一条翻译，尝试分句
-                        const parts = tr.text
-                            .split(/\s+|(?<=[，。！？、；：])/g)
-                            .map(s => s.trim())
-                            .filter(Boolean);
-
-                        const merged = mergeTranslationParts(parts, covered.length);
-
-                        if (merged.length === covered.length) {
-                            covered.forEach((idx, i) => {
-                                result[idx].translation = merged[i];
-                            });
-                        } else {
-                            // 分句失败，所有原词共享
-                            covered.forEach(idx => {
-                                result[idx].translation = tr.text;
-                            });
-                        }
+                    if (bestIdx >= 0 && bestDiff < 1.5) {
+                        result[bestIdx].translation = tr.text;
                     }
                 }
             }
