@@ -9,7 +9,8 @@ import {
 const { createApp, ref, computed, nextTick, onMounted, onBeforeUnmount } = Vue;
 
 const INTERLUDE_GAP_SEC = 5.0;
-const SCROLL_LEAD_SEC = 0.25;
+const SYNC_OFFSET_SEC = 0.25;   // 补偿音频输出缓冲与 KRC 相对网易云音频的轻微延迟
+const SCROLL_LEAD_SEC = 0.35;   // 滚动提前量（相对视觉同步时间）
 const LS_SHOW_TRANS = 'pjsk_show_trans';
 const LS_SHOW_ROMA = 'pjsk_show_roma';
 const TTM_NS = 'http://www.w3.org/ns/ttml#metadata';
@@ -269,6 +270,42 @@ createApp({
         let lastScrolledTarget = null; // 'line:N' | 'interlude:N'
         let prevActiveWordLineIdx = -1;
 
+        // 高精度平滑时钟锚点：避免浏览器 audio.currentTime 阶梯跳变导致逐字扫光速度不均
+        let clockAnchorAudio = 0;
+        let clockAnchorPerf = 0;
+        let lastRawAudioTime = -1;
+
+        function resetSmoothClock(t = 0) {
+            clockAnchorAudio = t;
+            clockAnchorPerf = performance.now();
+            lastRawAudioTime = t;
+        }
+
+        function getSmoothAudioTime(audio) {
+            const raw = audio.currentTime;
+            const now = performance.now();
+            if (audio.paused || !isPlaying.value) {
+                resetSmoothClock(raw);
+                return raw;
+            }
+            const rate = audio.playbackRate || 1;
+            // 当浏览器推送了新的 audio.currentTime 采样时，重新校准锚点
+            if (raw !== lastRawAudioTime) {
+                lastRawAudioTime = raw;
+                const predicted = clockAnchorAudio + ((now - clockAnchorPerf) / 1000) * rate;
+                // 若跳变过大（如 seek 或缓冲卡顿 > 120ms），直接硬切；否则平滑收敛到真实采样
+                if (Math.abs(raw - predicted) > 0.12) {
+                    clockAnchorAudio = raw;
+                    clockAnchorPerf = now;
+                } else {
+                    clockAnchorAudio = predicted + (raw - predicted) * 0.35;
+                    clockAnchorPerf = now;
+                }
+            }
+            const interpolated = clockAnchorAudio + ((now - clockAnchorPerf) / 1000) * rate;
+            return Math.min(audio.duration || interpolated, Math.max(0, interpolated));
+        }
+
         function toggleTranslation() {
             showTranslation.value = !showTranslation.value;
             writeBoolPref(LS_SHOW_TRANS, showTranslation.value);
@@ -419,12 +456,12 @@ createApp({
                     el.style.removeProperty('--sweep-start');
                     el.style.removeProperty('--sweep-end');
                 } else {
-                    const dur = Math.max(0.01, w.endTime - w.startTime);
+                    const dur = Math.max(0.015, w.endTime - w.startTime);
                     const p = Math.min(1, Math.max(0, (t - w.startTime) / dur));
-                    const pct = p * 100;
-                    const soft = 7;
-                    const sStart = Math.max(0, pct - soft).toFixed(2) + '%';
-                    const sEnd = Math.min(100, pct + soft).toFixed(2) + '%';
+                    const soft = 14;
+                    const center = p * (100 + soft * 2) - soft;
+                    const sStart = Math.max(0, Math.min(100, center - soft)).toFixed(2) + '%';
+                    const sEnd = Math.max(0, Math.min(100, center + soft)).toFixed(2) + '%';
                     el.classList.remove('sung');
                     el.classList.add('singing');
                     el.style.setProperty('--sweep-start', sStart);
@@ -435,25 +472,27 @@ createApp({
 
         /**
          * 核心同步逻辑：
-         * - 逐字扫光严格零偏移对齐 t
-         * - 行滚动提前 SCROLL_LEAD_SEC (250ms) 触发
+         * - 使用平滑插值时钟 + SYNC_OFFSET_SEC 补偿音频缓冲与歌词源延迟
+         * - 逐字扫光严格按每词自身 [startTime, endTime] 时长推进
+         * - 行滚动提前 SCROLL_LEAD_SEC 触发
          * - 长间奏 (>= 5s 空白) 取消激活行并显示三圆点指示器
          */
-        function syncLyricsAtTime(t) {
+        function syncLyricsAtTime(rawT) {
             const lyrics = parsedLyrics.value;
             if (!lyrics.length) return;
 
-            // 1) 精确判断当前处于哪一句或哪一段长间奏（零偏移）
+            const t = rawT + SYNC_OFFSET_SEC;
+
+            // 1) 判断当前处于哪一句或哪一段长间奏
             let activeIdx = -1;
             let interludeIdx = null;
 
             if (t < lyrics[0].startTime) {
-                // 前奏：如果首句开始时间 >= 5s，展示前奏间奏圆点
-                if (lyrics[0].startTime >= INTERLUDE_GAP_SEC && t > 0.1) {
+                // 前奏：如果首句开始时间 >= 5s 且已开始播放，展示前奏间奏圆点
+                if (lyrics[0].startTime >= INTERLUDE_GAP_SEC && rawT > 0.05) {
                     interludeIdx = -1;
                 }
             } else {
-                // 找到最后一个 startTime <= t 的行
                 let candidate = -1;
                 for (let i = 0; i < lyrics.length; i++) {
                     if (lyrics[i].startTime <= t) {
@@ -466,7 +505,6 @@ createApp({
                     const cur = lyrics[candidate];
                     const next = lyrics[candidate + 1];
                     if (next && cur.hasGapAfter && t >= cur.endTime && t < next.startTime) {
-                        // 处于 >= 5s 的句间长间奏
                         activeIdx = -1;
                         interludeIdx = candidate;
                     } else {
@@ -482,14 +520,13 @@ createApp({
                 activeInterludeIndex.value = interludeIdx;
             }
 
-            // 2) 刷新逐字扫光
+            // 2) 刷新逐字扫光（按每词真实时长推进）
             updateActiveWordSweep(activeIdx, t);
 
-            // 3) 提前 250ms 触发目标行居中滚动
+            // 3) 提前触发目标行居中滚动
             const leadT = t + SCROLL_LEAD_SEC;
             let scrollTargetKey = null;
             if (interludeIdx !== null) {
-                // 如果即将离开间奏进入下一句（250ms 内），提前滚动至下一句
                 const nextIdx = interludeIdx + 1;
                 if (nextIdx < lyrics.length && leadT >= lyrics[nextIdx].startTime) {
                     scrollTargetKey = `line:${nextIdx}`;
@@ -524,12 +561,12 @@ createApp({
             const tick = () => {
                 const audio = audioPlayer.value;
                 if (audio) {
-                    const t = audio.currentTime;
-                    currentTime.value = t;
+                    const smoothT = getSmoothAudioTime(audio);
+                    currentTime.value = audio.currentTime;
                     if (duration.value > 0) {
-                        progressPercent.value = (t / duration.value) * 100;
+                        progressPercent.value = (smoothT / duration.value) * 100;
                     }
-                    syncLyricsAtTime(t);
+                    syncLyricsAtTime(smoothT);
                 }
                 if (isPlaying.value) {
                     rafId = requestAnimationFrame(tick);
@@ -601,12 +638,14 @@ createApp({
 
         function onAudioPlay() {
             isPlaying.value = true;
+            if (audioPlayer.value) resetSmoothClock(audioPlayer.value.currentTime);
             startRafLoop();
         }
 
         function onAudioPause() {
             isPlaying.value = false;
             stopRafLoop();
+            if (audioPlayer.value) resetSmoothClock(audioPlayer.value.currentTime);
         }
 
         function onAudioError() {
@@ -632,6 +671,7 @@ createApp({
                 progressPercent.value = (t / duration.value) * 100;
             }
             if (!isPlaying.value) {
+                resetSmoothClock(t);
                 syncLyricsAtTime(t);
             }
         }
@@ -649,6 +689,7 @@ createApp({
             const audio = audioPlayer.value;
             if (audio && duration.value > 0) {
                 audio.currentTime = ratio * duration.value;
+                resetSmoothClock(audio.currentTime);
                 lastScrolledTarget = null;
                 syncLyricsAtTime(audio.currentTime);
             }
@@ -657,9 +698,11 @@ createApp({
         function playFrom(t) {
             const audio = audioPlayer.value;
             if (!audio || t == null) return;
-            audio.currentTime = t;
+            const target = Math.max(0, t - SYNC_OFFSET_SEC);
+            audio.currentTime = target;
+            resetSmoothClock(target);
             lastScrolledTarget = null;
-            syncLyricsAtTime(t);
+            syncLyricsAtTime(target);
             audio.play().catch(() => {});
         }
 
@@ -680,11 +723,13 @@ createApp({
             } else if (e.code === 'ArrowLeft') {
                 e.preventDefault();
                 audio.currentTime = Math.max(0, audio.currentTime - 5);
+                resetSmoothClock(audio.currentTime);
                 lastScrolledTarget = null;
                 syncLyricsAtTime(audio.currentTime);
             } else if (e.code === 'ArrowRight') {
                 e.preventDefault();
                 audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + 5);
+                resetSmoothClock(audio.currentTime);
                 lastScrolledTarget = null;
                 syncLyricsAtTime(audio.currentTime);
             }

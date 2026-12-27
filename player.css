@@ -243,7 +243,7 @@ body::before {
 
 .lyric-line {
     padding: 12px 0;
-    transition: opacity 0.45s cubic-bezier(0.25, 0.1, 0.25, 1);
+    transition: opacity 0.22s cubic-bezier(0.22, 1, 0.36, 1);
     opacity: 0.28;
     cursor: pointer;
 }
@@ -331,7 +331,7 @@ body::before {
     line-break: strict;
     overflow-wrap: break-word;
     transform-origin: left top;
-    transition: transform 0.45s ease;
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* 非激活行视觉缩小，不影响布局 */
@@ -350,7 +350,7 @@ body::before {
     display: inline-block;
     white-space: pre-wrap;
     vertical-align: baseline;
-    will-change: transform, opacity;
+    will-change: opacity;
 }
 
 .lyric-word.gradient-word {
@@ -395,7 +395,7 @@ body::before {
     letter-spacing: 0.4px;
     color: rgba(255, 255, 255, 0.62);
     transform-origin: left top;
-    transition: opacity 0.35s ease;
+    transition: opacity 0.22s ease;
 }
 
 .lyric-trans {
@@ -406,7 +406,7 @@ body::before {
     letter-spacing: 0.5px;
     color: rgba(255, 255, 255, 0.82);
     transform-origin: left top;
-    transition: opacity 0.35s ease;
+    transition: opacity 0.22s ease;
 }
 
 .lyric-line:not(.active) .lyric-roma,
@@ -414,32 +414,30 @@ body::before {
     opacity: 0.72;
 }
 
-/* ── 长间奏三圆点指示器 ── */
+/* ── 长间奏三圆点指示器（固定占位高度，仅淡入淡出，彻底避免布局变化引起的滚动回弹） ── */
 .interlude-dots {
     display: flex;
     align-items: center;
     gap: 10px;
-    height: 0;
+    height: 36px;
+    padding: 8px 4px;
     opacity: 0;
-    overflow: hidden;
-    padding: 0;
+    transform: scale(0.88);
+    transform-origin: left center;
     pointer-events: none;
-    transition: height 0.45s cubic-bezier(0.25, 0.1, 0.25, 1),
-                opacity 0.4s ease,
-                padding 0.45s ease;
+    transition: opacity 0.35s ease, transform 0.35s ease;
 }
 
 .interlude-dots.visible {
-    height: 44px;
     opacity: 1;
-    padding: 12px 4px;
+    transform: scale(1);
 }
 
 .interlude-dots .dot {
     width: 11px;
     height: 11px;
     border-radius: 50%;
-    background: rgba(255, 255, 255, 0.8);
+    background: rgba(255, 255, 255, 0.85);
     animation: interludePulse 1.5s infinite ease-in-out;
 }
 
@@ -453,12 +451,12 @@ body::before {
 
 @keyframes interludePulse {
     0%, 100% {
-        opacity: 0.3;
-        transform: scale(0.82);
+        opacity: 0.32;
+        transform: scale(0.88);
     }
     50% {
         opacity: 1;
-        transform: scale(1.12);
+        transform: scale(1.08);
     }
 }
 
