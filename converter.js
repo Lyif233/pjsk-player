@@ -143,7 +143,8 @@ function parseXlrcRoles(rawText, mikuVariant) {
         const m = rawLine.match(lineRegex);
         if (!m) continue;
         const startMs = Math.round((parseInt(m[1], 10) * 60 + parseFloat(m[2])) * 1000);
-        const rest = m[3].trim();
+        const rawRest = m[3].trim();
+        const rest = rawRest.endsWith('^') ? rawRest.slice(0, -1).trim() : rawRest;
         if (!rest) {
             rawLines.push({ startMs, isGap: true, text: '', segments: [] });
             continue;
