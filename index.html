@@ -551,7 +551,7 @@
         let sortAsc = true;
 
         // 有歌词的歌曲 ID 集合，用于判断歌曲状态
-        const LRC_IDS = new Set(['19', '60', '61', '66', '67', '74', '90', '92', '116', '129','139']);
+        const LRC_IDS = new Set(['19', '60', '61', '66', '67', '74', '90', '92', '116', '129', '139', '145']);
 
         /**
          * 获取歌曲的状态徽章类型
@@ -734,7 +734,7 @@
         function playSong(id) {
             const song = songs.find(s => s.id === id);
             if (!song) { alert('歌曲数据未找到'); return; }
-            const NETBASE = 'http://music.163.com/song/media/outer/url?id=';
+            const NETBASE = 'https://music.163.com/song/media/outer/url?id=';
             if (!song.neteaseId && !song.audio) { alert('该歌曲尚未配置音频文件'); return; }
 
             const data = {
