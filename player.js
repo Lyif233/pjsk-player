@@ -1,56 +1,305 @@
-const { createApp, ref, nextTick, onMounted } = Vue;
+import { TTMLParser } from 'https://esm.sh/@applemusic-like-lyrics/ttml@1.0.1';
+import {
+    DEFAULT_THEME_COLOR,
+    resolveCharacter,
+    resolveUnitTheme,
+    buildVocalColor,
+} from './characters.js';
+
+const { createApp, ref, computed, nextTick, onMounted, onBeforeUnmount } = Vue;
+
+const INTERLUDE_GAP_SEC = 5.0;
+const SCROLL_LEAD_SEC = 0.25;
+const LS_SHOW_TRANS = 'pjsk_show_trans';
+const LS_SHOW_ROMA = 'pjsk_show_roma';
+const TTM_NS = 'http://www.w3.org/ns/ttml#metadata';
+
+function readBoolPref(key, defaultVal) {
+    try {
+        const v = localStorage.getItem(key);
+        if (v === null) return defaultVal;
+        return v === '1' || v === 'true';
+    } catch {
+        return defaultVal;
+    }
+}
+
+function writeBoolPref(key, val) {
+    try {
+        localStorage.setItem(key, val ? '1' : '0');
+    } catch {}
+}
+
+/**
+ * 从原始 TTML XML 提取每行 <p> 内每个词 <span> 的 ttm:agent 属性
+ * 弥补 @applemusic-like-lyrics/ttml 标准解析结果未暴露词级 agent 的缺口
+ */
+function extractSpanAgents(ttmlXml) {
+    const doc = new DOMParser().parseFromString(ttmlXml, 'application/xml');
+    const pEls = Array.from(doc.getElementsByTagName('p'));
+    return pEls.map((pEl) => {
+        const lineAgent =
+            pEl.getAttributeNS(TTM_NS, 'agent') ||
+            pEl.getAttribute('ttm:agent') ||
+            '';
+        const wordAgents = [];
+        for (const child of Array.from(pEl.childNodes)) {
+            if (child.nodeType !== 1) continue;
+            const local = child.localName || child.tagName;
+            if (local !== 'span') continue;
+            const role =
+                child.getAttributeNS(TTM_NS, 'role') ||
+                child.getAttribute('ttm:role') ||
+                '';
+            if (role === 'x-translation' || role === 'x-roman' || role === 'x-bg') {
+                continue;
+            }
+            const spanAgent =
+                child.getAttributeNS(TTM_NS, 'agent') ||
+                child.getAttribute('ttm:agent') ||
+                lineAgent;
+            wordAgents.push(spanAgent);
+        }
+        return { lineAgent, wordAgents };
+    });
+}
+
+/**
+ * 解析 AMLL TTML 并叠加 PJSK 角色配置（颜色、渐变、头像、译者）
+ */
+function parsePjskTTML(ttmlText) {
+    const parser = new TTMLParser();
+    const ttmlResult = parser.parse(ttmlText);
+    const spanAgentMap = extractSpanAgents(ttmlText);
+
+    const meta = ttmlResult.metadata || {};
+    const rawProps = meta.rawProperties || {};
+
+    const getRawMeta = (key) => {
+        const arr = rawProps[key];
+        return Array.isArray(arr) && arr.length > 0 ? arr[0] : '';
+    };
+
+    const themeColor = getRawMeta('themeColor') || DEFAULT_THEME_COLOR;
+    const translator = getRawMeta('translator') || '';
+    const timingMode = meta.timingMode === 'Line' ? 'Line' : 'Word';
+
+    // 构建 agentId -> { id, name, color, avatar } 映射表
+    const agentRegistry = new Map();
+    const agentsObj = meta.agents || {};
+    for (const [aid, info] of Object.entries(agentsObj)) {
+        const displayName = (info?.name || aid).trim();
+        const builtin = resolveCharacter(displayName);
+        const overrideColor = getRawMeta(`charaColor:${aid}`);
+        const overrideAvatar = getRawMeta(`charaAvatar:${aid}`);
+        agentRegistry.set(aid, {
+            id: aid,
+            name: builtin ? builtin.canonical : displayName,
+            color: overrideColor || (builtin ? builtin.color : themeColor),
+            avatar: overrideAvatar || (builtin ? builtin.avatar : ''),
+        });
+    }
+
+    function resolveAgentIds(agentStr) {
+        if (!agentStr) return [];
+        const ids = agentStr
+            .trim()
+            .split(/\s+/)
+            .filter(Boolean);
+        const resolved = [];
+        const seen = new Set();
+        for (const id of ids) {
+            if (seen.has(id)) continue;
+            seen.add(id);
+            if (agentRegistry.has(id)) {
+                resolved.push(agentRegistry.get(id));
+            } else {
+                const builtin = resolveCharacter(id);
+                if (builtin) {
+                    resolved.push({
+                        id,
+                        name: builtin.canonical,
+                        color: builtin.color,
+                        avatar: builtin.avatar,
+                    });
+                }
+            }
+        }
+        return resolved;
+    }
+
+    let lastCharSetKey = '';
+    const lines = [];
+    const srcLines = ttmlResult.lines || [];
+
+    srcLines.forEach((srcLine, idx) => {
+        const domInfo = spanAgentMap[idx] || { lineAgent: '', wordAgents: [] };
+        const lineAgentStr = srcLine.agentId || domInfo.lineAgent || '';
+        const lineStartSec = (srcLine.startTime || 0) / 1000;
+        const lineEndSec = (srcLine.endTime || 0) / 1000;
+
+        // 提取翻译（优先 zh）与罗马音
+        const translations = srcLine.translations || [];
+        const zhTrans =
+            translations.find((t) => /^zh/i.test(t.language || '')) ||
+            translations[0];
+        const translation = (zhTrans?.text || '').trim();
+
+        const romanizations = srcLine.romanizations || [];
+        const roma = (romanizations[0]?.text || '').trim();
+
+        // 收集该行所有参与角色（含行内切人）用于头像展示
+        const lineCharsMap = new Map();
+        const addCharsFromAgentStr = (aStr) => {
+            for (const ch of resolveAgentIds(aStr)) {
+                if (!lineCharsMap.has(ch.name)) {
+                    lineCharsMap.set(ch.name, ch);
+                }
+            }
+        };
+
+        const rawWords = srcLine.words || [];
+        const words = rawWords.map((w, wi) => {
+            const wAgentStr = domInfo.wordAgents[wi] || lineAgentStr;
+            const wChars = resolveAgentIds(wAgentStr);
+            wChars.forEach((ch) => {
+                if (!lineCharsMap.has(ch.name)) lineCharsMap.set(ch.name, ch);
+            });
+            const hasChara = wChars.length > 0;
+            const vc = hasChara
+                ? buildVocalColor(wChars.map((c) => c.color), themeColor)
+                : { color: '#ffffff', isGradient: false };
+            const wordText = w.endsWithSpace ? `${w.text} ` : w.text;
+            return {
+                text: wordText,
+                startTime: (w.startTime || 0) / 1000,
+                endTime: (w.endTime || 0) / 1000,
+                color: vc.color,
+                isGradient: vc.isGradient,
+            };
+        });
+
+        if (words.length === 0) {
+            addCharsFromAgentStr(lineAgentStr);
+        }
+
+        const lineChars = [...lineCharsMap.values()];
+        const charSetKey = lineChars
+            .map((c) => c.name)
+            .sort()
+            .join(',');
+        const showAvatar = lineChars.length > 0 && charSetKey !== lastCharSetKey;
+        lastCharSetKey = charSetKey;
+
+        const lineBaseChars = resolveAgentIds(lineAgentStr);
+        const lineVocalColor =
+            lineBaseChars.length > 0
+                ? buildVocalColor(lineBaseChars.map((c) => c.color), themeColor)
+                : { color: '#ffffff', isGradient: false };
+
+        lines.push({
+            key: srcLine.id || `L${idx + 1}`,
+            startTime: lineStartSec,
+            endTime: Math.max(lineStartSec, lineEndSec),
+            text: srcLine.text || words.map((w) => w.text).join(''),
+            words,
+            translation,
+            roma,
+            chars: lineChars,
+            showAvatar,
+            color: lineVocalColor.color,
+            isGradient: lineVocalColor.isGradient,
+            hasGapAfter: false,
+        });
+    });
+
+    // 标记句间长间奏（>= 5 秒）
+    for (let i = 0; i < lines.length - 1; i++) {
+        if (lines[i + 1].startTime - lines[i].endTime >= INTERLUDE_GAP_SEC) {
+            lines[i].hasGapAfter = true;
+        }
+    }
+
+    return {
+        timingMode,
+        translator,
+        lines,
+        title: meta.title?.[0] || '',
+        artist: meta.artist?.[0] || '',
+    };
+}
 
 createApp({
     setup() {
-        const avatars = {
-            "宵崎奏": "chara_icons/chr_ts_17.png",
-            "朝比奈真冬": "chara_icons/chr_ts_18.png",
-            "东云绘名": "chara_icons/chr_ts_19.png",
-            "晓山瑞希": "chara_icons/chr_ts_20.png",
-            "初音未来": "chara_icons/chr_ts_21_6.png",
-            "镜音铃": "chara_icons/chr_ts_22.png",
-            "镜音连": "chara_icons/chr_ts_23.png",
-            "巡音流歌": "chara_icons/chr_ts_24.png",
-            "MEIKO": "chara_icons/chr_ts_25.png",
-            "KAITO": "chara_icons/chr_ts_26.png",
-        };
-        const themeColor = '#884499';
-        
         // 响应式状态定义
         const launched = ref(true);
         const songTitle = ref('');
         const songArtist = ref('');
         const coverUrl = ref('');
         const audioSrc = ref('');
-        const parsedLyrics = ref([]); // 解析后的歌词数组
-        const currentIndex = ref(-1); // 当前高亮的歌词行索引
-        const currentTime = ref(0);   // 当前播放时间
-        const duration = ref(0);      // 音频总时长
-        const progressPercent = ref(0); // 播放进度百分比
-        const isPlaying = ref(false); // 播放状态
-        const audioLoaded = ref(false); // 音频是否加载完成
-        const audioError = ref('');   // 音频加载错误信息
+        const parsedLyrics = ref([]);
+        const timingMode = ref('Word');
+        const translator = ref('');
+
+        const currentIndex = ref(-1);
+        const activeInterludeIndex = ref(null); // -1 表示前奏间奏，i 表示第 i 行后的句间间奏，null 表示无间奏
+        const currentTime = ref(0);
+        const duration = ref(0);
+        const progressPercent = ref(0);
+        const isPlaying = ref(false);
+        const audioLoaded = ref(false);
+        const audioError = ref('');
+
+        // 翻译 / 罗马音显示开关（默认开译、关音，持久化到 localStorage）
+        const showTranslation = ref(readBoolPref(LS_SHOW_TRANS, true));
+        const showRomaji = ref(readBoolPref(LS_SHOW_ROMA, false));
+
+        const hasTranslation = computed(() =>
+            parsedLyrics.value.some((l) => Boolean(l.translation))
+        );
+        const hasRomaji = computed(() =>
+            parsedLyrics.value.some((l) => Boolean(l.roma))
+        );
 
         // DOM 引用
         const audioPlayer = ref(null);
         const lyricsBox = ref(null);
 
-        const xlrcText = ref(''); // 原始歌词文本
-        const dynamicConfig = ref(null); // 动态配置：{ colors: {}, charas: {}, charColors: {} } 覆盖
-        const configReady = ref(false); // 配置是否准备就绪
+        let rafId = null;
+        let lastScrolledTarget = null; // 'line:N' | 'interlude:N'
+        let prevActiveWordLineIdx = -1;
+
+        function toggleTranslation() {
+            showTranslation.value = !showTranslation.value;
+            writeBoolPref(LS_SHOW_TRANS, showTranslation.value);
+        }
+
+        function toggleRomaji() {
+            showRomaji.value = !showRomaji.value;
+            writeBoolPref(LS_SHOW_ROMA, showRomaji.value);
+        }
+
+        function applyUnitTheme(unitCode) {
+            const theme = resolveUnitTheme(unitCode);
+            const rootStyle = document.documentElement.style;
+            rootStyle.setProperty('--theme', theme.color);
+            rootStyle.setProperty('--theme-rgb', theme.rgb);
+            rootStyle.setProperty('--bg', theme.bg);
+        }
 
         /**
-         * 自动加载歌曲数据
-         * 从 localStorage 或 lyrics/[id].xlrc 加载
+         * 自动加载歌曲数据（localStorage -> songs.json -> lyrics/[id].ttml）
          */
         (async function autoLoad() {
             const params = new URLSearchParams(window.location.search);
             const songId = params.get('id');
             if (!songId) return;
 
-            // 1) 优先从 localStorage 读取（由 index.html 跳转触发）
+            let lyricUrl = '';
+            let songUnit = '';
+
+            // 1) 优先从 localStorage 读取（由 index.html 跳转写入）
             const raw = localStorage.getItem('pjsk_song_' + songId);
-            let neteaseId = null;
             if (raw) {
                 try {
                     const data = JSON.parse(raw);
@@ -58,250 +307,281 @@ createApp({
                     songArtist.value = data.artist || '';
                     coverUrl.value = data.coverUrl || '';
                     audioSrc.value = data.audioUrl || '';
-                    xlrcText.value = data.xlrcText || '';
-                    neteaseId = data.neteaseId || null;
+                    lyricUrl = data.lyricUrl || '';
+                    songUnit = data.unit || '';
                 } catch (e) {
                     console.warn('Parse localStorage failed:', e);
                 }
             }
 
-            // // 2) 如果有 neteaseId，从 Meting API 获取音频和歌手信息（暂注释）
-            // if (neteaseId) {
-            //     try {
-            //         const resp = await fetch(`https://meting.mikus.ink/api?server=netease&type=song&id=${neteaseId}`);
-            //         if (resp.ok) {
-            //             const apiData = await resp.json();
-            //             if (apiData && apiData.length > 0) {
-            //                 const songInfo = apiData[0];
-            //                 // 覆盖音频链接
-            //                 audioSrc.value = songInfo.url;
-            //                 
-            //                 // 尝试从 title 中提取 (feat. xxx) 作为歌手名
-            //                 const featMatch = songInfo.title.match(/\(feat\.\s*(.+?)\)/i);
-            //                 if (featMatch && featMatch[1]) {
-            //                     songArtist.value = featMatch[1].trim();
-            //                 } else if (songInfo.author) {
-            //                     // 如果 title 中没有 feat，则回退到处理 author 字段
-            //                     const authors = songInfo.author.split('/').map(s => s.trim());
-            //                     if (authors.length > 1) {
-            //                         if (!authors[0].includes('25時')) {
-            //                             authors.shift();
-            //                         }
-            //                         songArtist.value = authors.join(' / ');
-            //                     } else {
-            //                         songArtist.value = songInfo.author;
-            //                     }
-            //                 }
-            //                 
-            //                 // 如果本地没有封面，也可以用网易云的封面
-            //                 if (!coverUrl.value) {
-            //                     coverUrl.value = songInfo.pic;
-            //                 }
-            //             }
-            //         }
-            //     } catch (e) {
-            //         console.warn('Fetch Meting API failed:', e);
-            //     }
-            // }
-
-            // 3) 如果还没有歌词，尝试从 lyrics/[id].xlrc 加载
-            if (!xlrcText.value) {
+            // 2) 若直链打开 player.html?id=xx 或缺少团体/音频缓存，则从 songs.json 补全
+            if (!audioSrc.value || !songTitle.value || !songUnit) {
                 try {
-                    const resp = await fetch('lyrics/' + songId + '.xlrc');
+                    const resp = await fetch('songs.json');
                     if (resp.ok) {
-                        xlrcText.value = await resp.text();
+                        const list = await resp.json();
+                        const song = list.find((s) => s.id === songId);
+                        if (song) {
+                            const NETBASE = 'http://music.163.com/song/media/outer/url?id=';
+                            songTitle.value = songTitle.value || song.title || '';
+                            songArtist.value = songArtist.value || song.artist || '';
+                            coverUrl.value = coverUrl.value || song.cover || '';
+                            if (!audioSrc.value && (song.audio || song.neteaseId)) {
+                                audioSrc.value = song.audio || `${NETBASE}${song.neteaseId}.mp3`;
+                            }
+                            lyricUrl = lyricUrl || song.lyric || '';
+                            songUnit = songUnit || song.unit || '';
+                        }
                     }
                 } catch (e) {
-                    // 文件不存在，忽略
+                    console.warn('Fallback songs.json fetch failed:', e);
                 }
             }
 
-            // 4) 尝试从歌词头部解析角色映射
-            const headersOk = tryParseHeaders(xlrcText.value || '');
-            if (headersOk) {
-                configReady.value = true;
+            applyUnitTheme(songUnit);
+
+            // 3) 加载 TTML 歌词文件
+            const targetLyricUrl = lyricUrl || `lyrics/${songId}.ttml`;
+            if (targetLyricUrl) {
+                try {
+                    const resp = await fetch(targetLyricUrl);
+                    if (resp.ok) {
+                        const ttmlText = await resp.text();
+                        const parsed = parsePjskTTML(ttmlText);
+                        parsedLyrics.value = parsed.lines;
+                        timingMode.value = parsed.timingMode;
+                        translator.value = parsed.translator;
+                        if (!songTitle.value && parsed.title) songTitle.value = parsed.title;
+                        if (!songArtist.value && parsed.artist) songArtist.value = parsed.artist;
+
+                        nextTick(() => {
+                            if (parsedLyrics.value.length > 0) {
+                                scrollToLine(0, 'instant');
+                            }
+                        });
+                    }
+                } catch (e) {
+                    console.warn('Load TTML failed:', e);
+                }
             }
 
-            // 5) 解析歌词（仅在有歌词时）
-            if (audioSrc.value && xlrcText.value && configReady.value) {
-                parsexlrc();
-                // 默认滚动到第一句实词
-                nextTick(() => {
-                    const lyrics = parsedLyrics.value;
-                    let first = 0;
-                    while (first < lyrics.length && lyrics[first].isGap) first++;
-                    if (first < lyrics.length) scrollToIndex(first);
-                });
-            }
-
-            // 6) 准备音频（不再自动播放）
             if (audioSrc.value) {
                 audioLoaded.value = true;
             }
         })();
 
         /**
-         * 解析 xlrc 歌词文本
-         * 将原始文本解析为包含时间、文本、角色、颜色等信息的对象数组
+         * 清理某一行的逐字扫光内联状态
          */
-        function parsexlrc() {
-            const lineRegex = /\[(\d{2}):(\d{2}(?:\.\d{1,3})?)\](.*)/;
-            const idRegex = /@(\d+)/g;
-            const lines = xlrcText.value.trim().split('\n');
-            let lastIdSet = new Set();
-            const result = [];
+        function clearLineWordStates(lineIdx) {
+            const box = lyricsBox.value;
+            if (!box || lineIdx < 0) return;
+            const lineEl = box.querySelector(`.lyric-line[data-line-index="${lineIdx}"]`);
+            if (!lineEl) return;
+            lineEl.querySelectorAll('.lyric-word').forEach((el) => {
+                el.classList.remove('sung', 'singing');
+                el.style.removeProperty('--sweep-start');
+                el.style.removeProperty('--sweep-end');
+            });
+        }
 
-            /**
-             * 合并多个 ID 的所有角色名（去重）
-             * 合唱 ID 自动包含前面所有角色
-             * @param {Array} ids 角色 ID 数组
-             * @param {Object} dc 动态配置对象
-             * @returns {Object} 包含角色名数组和对应颜色数组的对象
-             */
-            function mergeCharas(ids, dc) {
-                const nameMap = new Map(); // name -> color
-                const chorusId = dc._chorusId;
-                ids.forEach(id => {
-                    const charasList = id === chorusId
-                        ? Object.keys(dc.charas || {}).reduce((acc, k) => {
-                            if (parseInt(k) < parseInt(chorusId)) {
-                                acc.push(...(dc.charas?.[k] || []));
-                            }
-                            return acc;
-                        }, [])
-                        : (dc.charas?.[id] || []);
-                    const colorList = id === chorusId
-                        ? Object.keys(dc.charas || {}).reduce((acc, k) => {
-                            if (parseInt(k) < parseInt(chorusId)) {
-                                acc.push(...(dc.charColors?.[k] || []));
-                            }
-                            return acc;
-                        }, [])
-                        : (dc.charColors?.[id] || []);
-                    charasList.forEach((n, i) => {
-                        const name = n.replace(/\(.*?\)\s*$/, '');
-                        if (!nameMap.has(name)) {
-                            nameMap.set(name, colorList[i] || '');
-                        }
-                    });
-                });
-                const chars = [...nameMap.keys()];
-                const charColors = chars.map(name => nameMap.get(name));
-                return { chars, charColors };
+        /**
+         * 刷新当前激活行内各词的水平扫光进度（零偏移对齐真实音频时间 t）
+         */
+        function updateActiveWordSweep(lineIdx, t) {
+            if (prevActiveWordLineIdx !== lineIdx) {
+                if (prevActiveWordLineIdx >= 0) {
+                    clearLineWordStates(prevActiveWordLineIdx);
+                }
+                prevActiveWordLineIdx = lineIdx;
+            }
+            if (lineIdx < 0 || timingMode.value !== 'Word') return;
+            const line = parsedLyrics.value[lineIdx];
+            if (!line || !line.words.length) return;
+            const box = lyricsBox.value;
+            if (!box) return;
+            const lineEl = box.querySelector(`.lyric-line[data-line-index="${lineIdx}"]`);
+            if (!lineEl) return;
+            const wordEls = lineEl.querySelectorAll('.lyric-word');
+
+            for (let i = 0; i < line.words.length; i++) {
+                const w = line.words[i];
+                const el = wordEls[i];
+                if (!el) continue;
+
+                if (t >= w.endTime) {
+                    el.classList.add('sung');
+                    el.classList.remove('singing');
+                    el.style.removeProperty('--sweep-start');
+                    el.style.removeProperty('--sweep-end');
+                } else if (t <= w.startTime) {
+                    el.classList.remove('sung', 'singing');
+                    el.style.removeProperty('--sweep-start');
+                    el.style.removeProperty('--sweep-end');
+                } else {
+                    const dur = Math.max(0.01, w.endTime - w.startTime);
+                    const p = Math.min(1, Math.max(0, (t - w.startTime) / dur));
+                    const pct = p * 100;
+                    const soft = 7;
+                    const sStart = Math.max(0, pct - soft).toFixed(2) + '%';
+                    const sEnd = Math.min(100, pct + soft).toFixed(2) + '%';
+                    el.classList.remove('sung');
+                    el.classList.add('singing');
+                    el.style.setProperty('--sweep-start', sStart);
+                    el.style.setProperty('--sweep-end', sEnd);
+                }
+            }
+        }
+
+        /**
+         * 核心同步逻辑：
+         * - 逐字扫光严格零偏移对齐 t
+         * - 行滚动提前 SCROLL_LEAD_SEC (250ms) 触发
+         * - 长间奏 (>= 5s 空白) 取消激活行并显示三圆点指示器
+         */
+        function syncLyricsAtTime(t) {
+            const lyrics = parsedLyrics.value;
+            if (!lyrics.length) return;
+
+            // 1) 精确判断当前处于哪一句或哪一段长间奏（零偏移）
+            let activeIdx = -1;
+            let interludeIdx = null;
+
+            if (t < lyrics[0].startTime) {
+                // 前奏：如果首句开始时间 >= 5s，展示前奏间奏圆点
+                if (lyrics[0].startTime >= INTERLUDE_GAP_SEC && t > 0.1) {
+                    interludeIdx = -1;
+                }
+            } else {
+                // 找到最后一个 startTime <= t 的行
+                let candidate = -1;
+                for (let i = 0; i < lyrics.length; i++) {
+                    if (lyrics[i].startTime <= t) {
+                        candidate = i;
+                    } else {
+                        break;
+                    }
+                }
+                if (candidate >= 0) {
+                    const cur = lyrics[candidate];
+                    const next = lyrics[candidate + 1];
+                    if (next && cur.hasGapAfter && t >= cur.endTime && t < next.startTime) {
+                        // 处于 >= 5s 的句间长间奏
+                        activeIdx = -1;
+                        interludeIdx = candidate;
+                    } else {
+                        activeIdx = candidate;
+                    }
+                }
             }
 
-            lines.forEach(line => {
-                const m = line.match(lineRegex);
-                if (!m) return;
+            if (currentIndex.value !== activeIdx) {
+                currentIndex.value = activeIdx;
+            }
+            if (activeInterludeIndex.value !== interludeIdx) {
+                activeInterludeIndex.value = interludeIdx;
+            }
 
-                const time = parseInt(m[1], 10) * 60 + parseFloat(m[2]) - 0.4; // 提前 400ms
-                const rest = m[3].trim();
-                if (!rest) { result.push({ time, text: '', isGap: true }); lastIdSet = new Set(); return; }
+            // 2) 刷新逐字扫光
+            updateActiveWordSweep(activeIdx, t);
 
-                const dc = dynamicConfig.value || {};
-                const segMatch = [...rest.matchAll(idRegex)];
-                let effectiveIds;
-
-                if (segMatch.length === 0) {
-                    effectiveIds = [dc._chorusId || "6"];
+            // 3) 提前 250ms 触发目标行居中滚动
+            const leadT = t + SCROLL_LEAD_SEC;
+            let scrollTargetKey = null;
+            if (interludeIdx !== null) {
+                // 如果即将离开间奏进入下一句（250ms 内），提前滚动至下一句
+                const nextIdx = interludeIdx + 1;
+                if (nextIdx < lyrics.length && leadT >= lyrics[nextIdx].startTime) {
+                    scrollTargetKey = `line:${nextIdx}`;
                 } else {
-                    effectiveIds = [...new Set(segMatch.map(s => s[1]))];
+                    scrollTargetKey = `interlude:${interludeIdx}`;
                 }
+            } else {
+                let leadIdx = -1;
+                for (let i = 0; i < lyrics.length; i++) {
+                    if (lyrics[i].startTime <= leadT) leadIdx = i;
+                    else break;
+                }
+                if (leadIdx >= 0) {
+                    scrollTargetKey = `line:${leadIdx}`;
+                }
+            }
 
-                const sortedIds = [...effectiveIds].sort();
-                const idSetKey = sortedIds.join(',');
-                const showAvatar = idSetKey !== [...lastIdSet].sort().join(',');
-                lastIdSet = new Set(effectiveIds);
-
-                if (segMatch.length <= 1) {
-                    const effectiveId = effectiveIds[0];
-                    const text = segMatch.length === 1 ? rest.replace(/@\d+/g, '').trim() : rest;
-                    const colorValue = dc.colors ? (dc.colors[effectiveId] || themeColor) : themeColor;
-                    const merged = mergeCharas(effectiveIds, dc);
-                    result.push({
-                        time, text, id: effectiveId,
-                        showAvatar, color: colorValue,
-                        isGradient: typeof colorValue === 'string' && colorValue.startsWith('linear-gradient'),
-                        chars: merged.chars, charColors: merged.charColors,
-                    });
+            if (scrollTargetKey && scrollTargetKey !== lastScrolledTarget) {
+                lastScrolledTarget = scrollTargetKey;
+                const [kind, numStr] = scrollTargetKey.split(':');
+                const n = parseInt(numStr, 10);
+                if (kind === 'line') {
+                    scrollToLine(n);
                 } else {
-                    const segments = [];
-                    for (let i = 0; i < segMatch.length; i++) {
-                        const segId = segMatch[i][1];
-                        const endIdx = i + 1 < segMatch.length ? segMatch[i + 1].index : rest.length;
-                        const segText = rest.substring(segMatch[i].index + segMatch[i][0].length, endIdx).trim();
-                        if (!segText) continue;
-                        const cv = dc.colors ? (dc.colors[segId] || themeColor) : themeColor;
-                        segments.push({ text: segText, id: segId, color: cv, isGradient: typeof cv === 'string' && cv.startsWith('linear-gradient') });
-                    }
-                    const merged = mergeCharas(effectiveIds, dc);
-                    const fullText = rest.replace(/@\d+/g, '').trim();
-                    const firstColor = segments[0]?.color || themeColor;
-                    result.push({
-                        time, text: fullText, segments,
-                        id: effectiveIds[0], showAvatar,
-                        color: firstColor,
-                        isGradient: typeof firstColor === 'string' && firstColor.startsWith('linear-gradient'),
-                        chars: merged.chars, charColors: merged.charColors,
-                    });
+                    scrollToInterlude(n);
                 }
-            });
-
-            parsedLyrics.value = result;
+            }
         }
 
-        /**
-         * 尝试解析歌词头部的配置信息（|colors= 和 |charas=）
-         * @param {string} text 原始歌词文本
-         * @returns {boolean} 是否成功解析
-         */
-        function tryParseHeaders(text) {
-            const colorsMatch = text.match(/^\|colors=\s*(.+)$/m);
-            const charasMatch = text.match(/^\|charas=\s*(.+)$/m);
-            if (!colorsMatch || !charasMatch) { dynamicConfig.value = null; return false; }
-
-            const colorsRaw = colorsMatch[1].split(/;\s*/).map(s => s.trim()).filter(Boolean);
-            const charasRaw = charasMatch[1].split(/[；;]\s*/).map(s => s.trim()).filter(Boolean);
-
-            const result = { colors: {}, charas: {}, charColors: {}, _chorusId: null };
-            colorsRaw.forEach((c, i) => {
-                const id = String(i + 1);
-                const color = c.replace(/^lg\(/, 'linear-gradient(180deg,').replace(/\)$/, ')');
-                result.colors[id] = color || '#999999';
-
-                const chStr = charasRaw[i] || '';
-                if (chStr.includes('@nolink') || chStr === '') {
-                    result.charas[id] = [];
-                    result.charColors[id] = [];
-                    if (!result._chorusId) result._chorusId = id;
-                } else {
-                    const names = chStr.split(/[、,，]\s*/).map(s => s.trim().replace(/\(.*?\)\s*$/, '')).filter(Boolean);
-                    result.charas[id] = names;
-                    if (names.length === 1) {
-                        result.charColors[id] = [color];
-                    } else if (c.startsWith('lg(')) {
-                        // 从 lg(#c1, #c2, ...) 中提取各角色对应的颜色
-                        const inner = c.replace(/^lg\(/, '').replace(/\)$/, '');
-                        const lgColors = inner.split(',').map(s => s.trim());
-                        result.charColors[id] = names.map((_, i) => lgColors[i] || '');
-                    } else {
-                        result.charColors[id] = names.map(() => color);
+        function startRafLoop() {
+            if (rafId !== null) return;
+            const tick = () => {
+                const audio = audioPlayer.value;
+                if (audio) {
+                    const t = audio.currentTime;
+                    currentTime.value = t;
+                    if (duration.value > 0) {
+                        progressPercent.value = (t / duration.value) * 100;
                     }
+                    syncLyricsAtTime(t);
                 }
-            });
-
-            dynamicConfig.value = result;
-            configReady.value = true;
-            return true;
+                if (isPlaying.value) {
+                    rafId = requestAnimationFrame(tick);
+                } else {
+                    rafId = null;
+                }
+            };
+            rafId = requestAnimationFrame(tick);
         }
 
-        // 工具函数
-        
-        /**
-         * 格式化时间（秒 -> mm:ss）
-         * @param {number} s 秒数
-         * @returns {string} 格式化后的时间字符串
-         */
+        function stopRafLoop() {
+            if (rafId !== null) {
+                cancelAnimationFrame(rafId);
+                rafId = null;
+            }
+        }
+
+        // ── 滚动控制 ──
+
+        function scrollToLine(idx, behavior = 'smooth') {
+            nextTick(() => {
+                const box = lyricsBox.value;
+                if (!box || idx < 0) return;
+                const el = box.querySelector(`.lyric-line[data-line-index="${idx}"]`);
+                if (!el) return;
+                centerElement(el, behavior);
+            });
+        }
+
+        function scrollToInterlude(idx) {
+            nextTick(() => {
+                const box = lyricsBox.value;
+                if (!box) return;
+                const el = box.querySelector(`.interlude-dots[data-interlude="${idx}"]`);
+                if (!el) return;
+                const LINE_H = 64;
+                const targetTop = Math.max(0, el.offsetTop - LINE_H * 2);
+                box.scrollTo({ top: targetTop, behavior: 'smooth' });
+            });
+        }
+
+        function centerElement(el, behavior = 'smooth') {
+            const box = lyricsBox.value;
+            if (!box) return;
+            const LINE_H = 64;
+            const textEl = el.querySelector('.lyric-text');
+            const targetTop = Math.max(0, (textEl ? textEl.offsetTop : el.offsetTop + 10) - LINE_H * 2);
+            box.scrollTo({ top: targetTop, behavior });
+        }
+
+        // ── 音频控制与事件 ──
+
         function formatTime(s) {
             if (!s || !isFinite(s)) return '0:00';
             const m = Math.floor(s / 60);
@@ -309,40 +589,40 @@ createApp({
             return m + ':' + sec;
         }
 
-        /**
-         * 切换播放/暂停状态
-         */
         function togglePlay() {
             const audio = audioPlayer.value;
             if (!audio) return;
             if (audio.paused) {
-                audio.play().then(() => isPlaying.value = true).catch(() => { });
+                audio.play().catch(() => {});
             } else {
                 audio.pause();
-                isPlaying.value = false;
             }
         }
-        
-        /**
-         * 音频加载错误回调
-         */
-        function onAudioError() {
-            audioError.value = '音频加载失败，请手动选择本地文件';
-            audioLoaded.value = false;
-        }
-        
-        /**
-         * 音频元数据加载完成回调
-         */
-        function onLoadedMeta() {
-            const audio = audioPlayer.value;
-            if (audio) { duration.value = audio.duration; audioLoaded.value = true; audioError.value = ''; }
+
+        function onAudioPlay() {
+            isPlaying.value = true;
+            startRafLoop();
         }
 
-        /**
-         * 音频播放时间更新回调
-         * 更新进度条和当前高亮的歌词行
-         */
+        function onAudioPause() {
+            isPlaying.value = false;
+            stopRafLoop();
+        }
+
+        function onAudioError() {
+            audioError.value = '音频加载失败，请检查网络或音频源';
+            audioLoaded.value = false;
+        }
+
+        function onLoadedMeta() {
+            const audio = audioPlayer.value;
+            if (audio) {
+                duration.value = audio.duration;
+                audioLoaded.value = true;
+                audioError.value = '';
+            }
+        }
+
         function onTimeUpdate() {
             const audio = audioPlayer.value;
             if (!audio) return;
@@ -351,161 +631,109 @@ createApp({
             if (duration.value > 0) {
                 progressPercent.value = (t / duration.value) * 100;
             }
-
-            const lyrics = parsedLyrics.value;
-            let idx = lyrics.findIndex(l => l.time > t) - 1;
-            if (idx === -2) idx = lyrics.length - 1;
-            if (idx < 0) idx = -1;
-
-            if (idx < 0) return;
-            const line = lyrics[idx];
-
-            if (line.isGap) {
-                // 间奏：焦点停留在空行上
-                if (currentIndex.value !== idx) {
-                    currentIndex.value = idx;
-                    scrollToCurrent();
-                }
-            } else {
-                // 实词：正常高亮 + 滚动
-                if (idx !== currentIndex.value) {
-                    currentIndex.value = idx;
-                    scrollToCurrent();
-                }
+            if (!isPlaying.value) {
+                syncLyricsAtTime(t);
             }
         }
 
-        /**
-         * 音频播放结束回调
-         */
         function onEnded() {
             progressPercent.value = 100;
+            isPlaying.value = false;
+            stopRafLoop();
         }
 
-        /**
-         * 滚动到当前高亮的歌词行
-         */
-        function scrollToCurrent() {
-            nextTick(() => {
-                const el = getLineEl(currentIndex.value);
-                if (!el) return;
-                centerLine(el);
-            });
-        }
-        
-        /**
-         * 滚动到指定索引的歌词行
-         * @param {number} n 歌词行索引
-         */
-        function scrollToIndex(n) {
-            nextTick(() => {
-                const el = getLineEl(n);
-                if (!el) return;
-                centerLine(el);
-            });
-        }
-        
-        /**
-         * 获取指定索引的歌词行 DOM 元素
-         * @param {number} idx 歌词行索引
-         * @returns {HTMLElement|null} 歌词行 DOM 元素
-         */
-        function getLineEl(idx) {
-            const box = lyricsBox.value;
-            if (!box || idx < 0) return null;
-            return box.querySelectorAll('.lyric-line')[idx];
-        }
-        
-        /**
-         * 将指定的歌词行 DOM 元素居中显示
-         * @param {HTMLElement} el 歌词行 DOM 元素
-         */
-        function centerLine(el) {
-            const box = lyricsBox.value;
-            if (!box) return;
-            // 以 .lyric-text 顶端为基准
-            const LINE_H = 64; // 40px * 1.6 line-height
-            const textEl = el.querySelector('.lyric-text');
-            const targetTop = (textEl ? textEl.offsetTop : el.offsetTop + 10) - LINE_H * 2;
-            box.scrollTo({ top: targetTop, behavior: 'smooth' });
-        }
-
-        /**
-         * 点击进度条跳转播放进度
-         * @param {MouseEvent} e 鼠标点击事件
-         */
         function seekAudio(e) {
             const bar = e.currentTarget;
             const rect = bar.getBoundingClientRect();
-            const ratio = (e.clientX - rect.left) / rect.width;
+            const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
             const audio = audioPlayer.value;
             if (audio && duration.value > 0) {
                 audio.currentTime = ratio * duration.value;
+                lastScrolledTarget = null;
+                syncLyricsAtTime(audio.currentTime);
             }
         }
 
-        /**
-         * 跳转到指定时间
-         * @param {number} t 目标时间（秒）
-         */
-        function seekTo(t) {
-            const audio = audioPlayer.value;
-            if (audio && t != null) audio.currentTime = t;
-        }
-
-        /**
-         * 从指定时间开始播放
-         * @param {number} t 目标时间（秒）
-         */
         function playFrom(t) {
             const audio = audioPlayer.value;
             if (!audio || t == null) return;
             audio.currentTime = t;
-            audio.play().catch(() => { });
+            lastScrolledTarget = null;
+            syncLyricsAtTime(t);
+            audio.play().catch(() => {});
         }
 
         // 键盘控制
-        onMounted(() => {
-            document.addEventListener('keydown', (e) => {
-                const tag = e.target.tagName;
-                if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-                const audio = audioPlayer.value;
-                if (!audio) return;
+        function onKeyDown(e) {
+            const tag = e.target.tagName;
+            if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+            const audio = audioPlayer.value;
+            if (!audio) return;
 
-                if (e.code === 'Space' || (e.shiftKey && e.code === 'KeyP')) {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    togglePlay();
-                } else if (e.code === 'Escape') {
-                    e.preventDefault();
-                    window.location.href = 'index.html';
-                } else if (e.code === 'ArrowLeft') {
-                    e.preventDefault();
-                    audio.currentTime = Math.max(0, audio.currentTime - 5);
-                } else if (e.code === 'ArrowRight') {
-                    e.preventDefault();
-                    audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + 5);
-                }
-            });
+            if (e.code === 'Space' || (e.shiftKey && e.code === 'KeyP')) {
+                e.preventDefault();
+                e.stopPropagation();
+                togglePlay();
+            } else if (e.code === 'Escape') {
+                e.preventDefault();
+                window.location.href = 'index.html';
+            } else if (e.code === 'ArrowLeft') {
+                e.preventDefault();
+                audio.currentTime = Math.max(0, audio.currentTime - 5);
+                lastScrolledTarget = null;
+                syncLyricsAtTime(audio.currentTime);
+            } else if (e.code === 'ArrowRight') {
+                e.preventDefault();
+                audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + 5);
+                lastScrolledTarget = null;
+                syncLyricsAtTime(audio.currentTime);
+            }
+        }
+
+        onMounted(() => {
+            document.addEventListener('keydown', onKeyDown);
+        });
+
+        onBeforeUnmount(() => {
+            stopRafLoop();
+            document.removeEventListener('keydown', onKeyDown);
         });
 
         return {
-            avatars,
             launched,
-            songTitle, songArtist,
+            songTitle,
+            songArtist,
             parsedLyrics,
+            timingMode,
+            translator,
             currentIndex,
-            currentTime, duration, progressPercent,
-            coverUrl, audioSrc,
-            isPlaying, audioLoaded, audioError,
-            audioPlayer, lyricsBox,
-            xlrcText, configReady,
+            activeInterludeIndex,
+            currentTime,
+            duration,
+            progressPercent,
+            coverUrl,
+            audioSrc,
+            isPlaying,
+            audioLoaded,
+            audioError,
+            audioPlayer,
+            lyricsBox,
+            showTranslation,
+            showRomaji,
+            hasTranslation,
+            hasRomaji,
+            toggleTranslation,
+            toggleRomaji,
             formatTime,
             togglePlay,
+            onAudioPlay,
+            onAudioPause,
             onAudioError,
             onLoadedMeta,
-            onTimeUpdate, onEnded,
-            seekAudio, seekTo, playFrom,
+            onTimeUpdate,
+            onEnded,
+            seekAudio,
+            playFrom,
         };
-    }
+    },
 }).mount('#app');

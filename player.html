@@ -23,11 +23,24 @@
 
         <!-- ═══ 播放器 ═══ -->
         <div class="player" v-if="launched">
-            <!-- 竖屏播放按钮 -->
-            <div class="mobile-play-btn" v-if="!isPlaying" @click="togglePlay">
-                <svg viewBox="0 0 24 24" width="24" height="24">
-                    <path fill="currentColor" d="M8 5v14l11-7z"/>
-                </svg>
+            <!-- 竖屏顶部控制条 -->
+            <div class="mobile-controls">
+                <div class="mobile-play-btn" v-if="!isPlaying" @click="togglePlay" title="播放">
+                    <svg viewBox="0 0 24 24" width="22" height="22">
+                        <path fill="currentColor" d="M8 5v14l11-7z" />
+                    </svg>
+                </div>
+                <div class="mobile-play-btn" v-else @click="togglePlay" title="暂停">
+                    <svg viewBox="0 0 24 24" width="22" height="22">
+                        <path fill="currentColor" d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />
+                    </svg>
+                </div>
+                <button v-if="hasTranslation"
+                    :class="['lyric-toggle-btn', { active: showTranslation }]"
+                    @click="toggleTranslation" title="切换翻译显示">译</button>
+                <button v-if="hasRomaji"
+                    :class="['lyric-toggle-btn', { active: showRomaji }]"
+                    @click="toggleRomaji" title="切换罗马音显示">音</button>
             </div>
 
             <!-- 左侧：封面、歌曲信息、进度条、控制按钮 -->
@@ -50,15 +63,23 @@
                     </div>
                 </div>
                 <div class="audio-select">
-                    <div class="desktop-play-btn" @click="togglePlay">
-                        <svg viewBox="0 0 24 24" width="24" height="24" v-if="!isPlaying">
-                            <path fill="currentColor" d="M8 5v14l11-7z"/>
-                        </svg>
-                        <svg viewBox="0 0 24 24" width="24" height="24" v-else>
-                            <path fill="currentColor" d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>
-                        </svg>
+                    <div class="controls-row">
+                        <button v-if="hasTranslation"
+                            :class="['lyric-toggle-btn', { active: showTranslation }]"
+                            @click="toggleTranslation" title="切换中文翻译">译</button>
+                        <div class="desktop-play-btn" @click="togglePlay" :title="isPlaying ? '暂停' : '播放'">
+                            <svg viewBox="0 0 24 24" width="24" height="24" v-if="!isPlaying">
+                                <path fill="currentColor" d="M8 5v14l11-7z" />
+                            </svg>
+                            <svg viewBox="0 0 24 24" width="24" height="24" v-else>
+                                <path fill="currentColor" d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />
+                            </svg>
+                        </div>
+                        <button v-if="hasRomaji"
+                            :class="['lyric-toggle-btn', { active: showRomaji }]"
+                            @click="toggleRomaji" title="切换罗马音">音</button>
                     </div>
-                    <div v-if="audioError" style="color:#e55;font-size:12px;margin-top:6px;">{{ audioError }}</div>
+                    <div v-if="audioError" class="audio-error">{{ audioError }}</div>
                 </div>
             </div>
 
@@ -72,49 +93,69 @@
                     </div>
                     <!-- 歌词内容 -->
                     <div class="lyrics-inner" v-else>
-                        <div v-for="(line, index) in parsedLyrics" :key="index"
-                            :class="['lyric-line', { active: currentIndex === index }]" 
-                            @click="!line.isGap && playFrom(line.time)">
+                        <!-- 前奏长间奏指示器 -->
+                        <div class="interlude-dots"
+                            :class="{ visible: activeInterludeIndex === -1 }"
+                            data-interlude="-1">
+                            <span class="dot"></span>
+                            <span class="dot"></span>
+                            <span class="dot"></span>
+                        </div>
 
-                            <template v-if="line.isGap"></template>
-                            <template v-else>
+                        <template v-for="(line, index) in parsedLyrics" :key="line.key || index">
+                            <div :class="['lyric-line', {
+                                    active: currentIndex === index,
+                                    'word-mode': timingMode === 'Word' && line.words.length > 0
+                                }]"
+                                :data-line-index="index"
+                                @click="playFrom(line.startTime)">
 
                                 <!-- 角色头像 -->
                                 <div class="avatars" v-if="line.showAvatar && line.chars.length">
-                                    <div class="avatar-ring" v-for="(ch, ci) in line.chars"
-                                        :style="{ '--avatar-color': line.charColors[ci] || '#555' }">
-                                        <img :src="avatars[ch]" :title="ch" />
+                                    <div class="avatar-ring" v-for="(ch, ci) in line.chars" :key="ci"
+                                        :style="{ '--avatar-color': ch.color || '#555' }">
+                                        <img v-if="ch.avatar" :src="ch.avatar" :title="ch.name" :alt="ch.name" />
+                                        <span v-else class="avatar-fallback" :title="ch.name">{{ ch.name.slice(0, 1) }}</span>
                                     </div>
                                 </div>
 
-                                <!-- 歌词文本（支持分段着色） -->
-                                <template v-if="line.segments">
-                                    <div class="lyric-text">
-                                        <span v-for="(seg, si) in line.segments" class="lyric-seg"
-                                            :style="seg.isGradient ? {} : { color: seg.color }">
-                                            <template v-if="seg.isGradient">
-                                                <span v-for="(ch, ci) in [...seg.text]" :key="ci" class="gradient-char"
-                                                    :style="{ backgroundImage: seg.color }">{{ ch }}</span>
-                                            </template>
-                                            <template v-else>{{ seg.text }}<template v-if="si < line.segments.length - 1">&thinsp;</template></template>
-                                        </span>
-                                    </div>
-                                </template>
-                                <!-- 歌词文本（单色或渐变） -->
-                                <template v-else>
-                                    <div class="lyric-text"
-                                        :style="{ color: line.isGradient ? 'transparent' : line.color }">
-                                        <template v-if="line.isGradient">
-                                            <span v-for="(ch, ci) in [...line.text]" :key="ci" class="gradient-char"
-                                                :style="{ backgroundImage: line.color }">{{ ch }}</span>
-                                        </template>
-                                        <template v-else>
-                                            {{ line.text }}
-                                        </template>
-                                    </div>
-                                </template>
+                                <!-- 逐字（Word）模式渲染 -->
+                                <div class="lyric-text" v-if="timingMode === 'Word' && line.words.length > 0">
+                                    <span v-for="(w, wi) in line.words" :key="wi"
+                                        :class="['lyric-word', { 'gradient-word': w.isGradient }]"
+                                        :data-word-index="wi"
+                                        :style="w.isGradient ? { backgroundImage: w.color } : { color: w.color }"
+                                    >{{ w.text }}</span>
+                                </div>
 
-                            </template>
+                                <!-- 逐行（Line）模式渲染 -->
+                                <div class="lyric-text" v-else
+                                    :class="{ 'gradient-text': line.isGradient }"
+                                    :style="line.isGradient ? { backgroundImage: line.color } : { color: line.color }">
+                                    {{ line.text }}
+                                </div>
+
+                                <!-- 罗马音（位于主歌词下方） -->
+                                <div class="lyric-roma" v-if="showRomaji && line.roma">{{ line.roma }}</div>
+
+                                <!-- 中文翻译（位于罗马音下方） -->
+                                <div class="lyric-trans" v-if="showTranslation && line.translation">{{ line.translation }}</div>
+                            </div>
+
+                            <!-- 句间长间奏指示器（与下一句间隔 >= 5s 时按需展示） -->
+                            <div v-if="line.hasGapAfter"
+                                class="interlude-dots"
+                                :class="{ visible: activeInterludeIndex === index }"
+                                :data-interlude="index">
+                                <span class="dot"></span>
+                                <span class="dot"></span>
+                                <span class="dot"></span>
+                            </div>
+                        </template>
+
+                        <!-- 译者静态署名行（仅开启翻译且含译者元数据时展示，不参与点击与高亮） -->
+                        <div class="lyric-credit" v-if="showTranslation && translator">
+                            翻译：{{ translator }}
                         </div>
                     </div>
                 </div>
@@ -123,10 +164,10 @@
 
         <!-- 隐藏的音频播放器 -->
         <audio ref="audioPlayer" style="display:none" :src="audioSrc" @timeupdate="onTimeUpdate"
-            @loadedmetadata="onLoadedMeta" @ended="onEnded" @error="onAudioError" @play="isPlaying = true"
-            @pause="isPlaying = false"></audio>
+            @loadedmetadata="onLoadedMeta" @ended="onEnded" @error="onAudioError" @play="onAudioPlay"
+            @pause="onAudioPause"></audio>
     </div>
-    <script src="player.js"></script>
+    <script type="module" src="player.js"></script>
 </body>
 
 </html>

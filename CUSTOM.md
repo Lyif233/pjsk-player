@@ -8,10 +8,12 @@
 {
     "id": "19",
     "title": "シャルル",
-    "artist": "バルーン",
+    "artist": "東雲絵名&暁山瑞希",
     "cover": "./jacket/19.png",
-    "lyric": "./lyrics/19.xlrc",
-    "audio": "音频 URL 或本地路径"
+    "lyric": "./lyrics/19.ttml",
+    "lyricType": "chara",
+    "unit": "25",
+    "neteaseId": "1935705479"
 }
 ```
 
@@ -21,61 +23,100 @@
 | `title` | 歌曲标题 |
 | `artist` | 歌手/作者 |
 | `cover` | 封面图片路径 |
-| `lyric` | 歌词文件路径 |
-| `audio` | 音频文件路径 |
+| `lyric` | TTML 歌词文件路径（无歌词时留空 `""`） |
+| `lyricType` | 歌词状态：`chara`（完整角色分色）、`basic`（基础逐字歌词）、`none`（无歌词） |
+| `unit` | 所属团体简称：`vs` (`#33ccbb`)、`ln` (`#4455dd`)、`mmj` (`#88dd44`)、`vbs` (`#ee1166`)、`ws` (`#ff9900`)、`25` (`#884499`)；播放界面自动应用对应团体色 |
+| `neteaseId` | 网易云歌曲 ID（与 `audio` 二选一） |
+| `audio` | 自定义音频 URL 或本地路径（可选，优先于 `neteaseId`） |
 
-> 此处内容可于 [sekai-viewer](https://github.com/Sekai-World/sekai-viewer) 获取
+> 封面与歌曲基础信息可于 [sekai-viewer](https://github.com/Sekai-World/sekai-viewer) 获取。
 
-## 📝 歌词格式（.xlrc）
+---
 
-自定义 xlrc 格式，基于 LRC 扩展，支持按角色分词着色和头像显示。
+## 📝 歌词格式（AMLL TTML）
+
+本项目采用符合 [AMLL TTML 规范](https://amll.dev/guides/lyric/ttml.html) 的 `.ttml` 格式，兼容逐字（`Word`）与逐行（`Line`）模式，并基于标准 `<ttm:agent>` 扩展了 PJSK 多角色分词着色与头像展示。
 
 ### 基本结构
 
-```xlrc
-|colors= #ccaa88; #ddaacc; lg(#ccaa88, #ddaacc)
-|charas= 东云绘名；晓山瑞希；合唱(@nolink)
-[00:23.00]@2你说到底为什么 都是我的错
-[00:24.00]@2都把爱情想得太美现实太诱惑
-[00:25.00]
-[00:30.00]@1到底为什么 让你更难过
-[00:31.00]@1这样爱你除了安慰我还能怎么做
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<tt xmlns="http://www.w3.org/ns/ttml"
+    xmlns:ttm="http://www.w3.org/ns/ttml#metadata"
+    xmlns:itunes="http://music.apple.com/lyric-ttml-internal"
+    xmlns:amll="http://www.example.com/ns/amll"
+    xml:lang="ja" itunes:timing="Word">
+  <head>
+    <metadata>
+      <ttm:agent type="person" xml:id="v1"><ttm:name type="full">东云绘名</ttm:name></ttm:agent>
+      <ttm:agent type="person" xml:id="v2"><ttm:name type="full">晓山瑞希</ttm:name></ttm:agent>
+      <amll:meta key="musicName" value="シャルル" />
+      <amll:meta key="artists" value="東雲絵名&amp;暁山瑞希" />
+      <amll:meta key="ncmMusicId" value="1935705479" />
+      <amll:meta key="translator" value="译者昵称" />
+    </metadata>
+  </head>
+  <body>
+    <div>
+      <p begin="00:23.000" end="00:26.500" itunes:key="L1" ttm:agent="v1">
+        <span begin="00:23.000" end="00:24.200">さよならは</span><span begin="00:24.200" end="00:25.100" ttm:agent="v1 v2">あなたから</span><span begin="00:25.100" end="00:26.500" ttm:agent="v2">言った</span><span ttm:role="x-translation" xml:lang="zh-Hans">再见是你先说出口的</span><span ttm:role="x-roman" xml:lang="ja-Latn">sayonara wa anata kara itta</span>
+      </p>
+    </div>
+  </body>
+</tt>
 ```
 
-### 头部声明
+> **注意**：TTML 对行内空白敏感，逐字 `<span>` 之间请勿随意插入换行或缩进空格。
 
-| 声明 | 格式 | 说明 |
-| ------ | ------ | ------ |
-| `\|colors=` | `颜色1; 颜色2; ...` | 每个角色的文字颜色，用 `;` 分隔 |
-| `\|charas=` | `名字1；名字2；...` | 每个角色的名字，用 `；` 或 `;` 分隔 |
+### PJSK 角色与合唱约定
 
-- 颜色支持 CSS 颜色值（`#rrggbb`）
-- `lg(r, g, b)` → 会被转换为 `linear-gradient(180deg, r, g, b)` 渐变
-- 角色名末尾 `(@nolink)` → 标记为合唱 ID，不绑定具体角色头像
-- 第一个 `@nolink` 的 ID 会被识别为 `_chorusId`，合唱时自动汇总前面所有角色
+- **单人演唱**：`<p ttm:agent="v1">`
+- **多人同唱 / 全员合唱**：用空格列出所有参与角色的 ID，如 `ttm:agent="v1 v2"` 或 `ttm:agent="v1 v2 v3 v4 v5"`。播放器会自动按顺序生成多色垂直渐变并展示全部对应角色头像。
+- **行内切换演唱角色**：采用扁平结构，在需要切换角色的逐字 `<span>` 上直接附加 `ttm:agent="v2"` 覆盖行级默认角色。
+- **无角色基础歌词**：省略 `<ttm:agent>` 与 `ttm:agent` 属性即可，播放器将自动隐藏头像并以纯白逐字扫光渲染。
+- **译者署名**：通过 `<amll:meta key="translator" value="译者名" />` 保存，开启播放器「译」开关时会在歌词末尾静态显示。
+- **单曲配色 / 头像覆盖**：可通过 `<amll:meta key="charaColor:v1" value="#rrggbb" />` 与 `<amll:meta key="charaAvatar:v1" value="路径" />` 覆盖内置角色配置。
 
-> 此处内容基于 [萌娘百科](https://zh.moegirl.org.cn/25%E7%82%B9%EF%BC%8CNightcord%E8%A7%81%E3%80%82%E6%BC%94%E5%94%B1%E6%AD%8C%E6%9B%B2) 的 WikiText 分词进一步处理
+### 内置 26 角色表（[characters.js](./characters.js)）
 
-### 时间轴行
+播放器内置全部 26 名 PJSK 角色的代表色与头像（支持简中、日文与英文名自动识别）：
 
-``` xlrc
-[mm:ss.xx]@角色ID歌词文本
-```
+| 团体 | 角色（默认代表色） |
+| ------ | ------ |
+| **Leo/need** | 星乃一歌 `#33aaee` · 天马咲希 `#ffdd44` · 望月穗波 `#ee6666` · 日野森志步 `#bbdd22` |
+| **MORE MORE JUMP!** | 花里实乃理 `#ffccaa` · 桐谷遥 `#99ccff` · 桃井爱莉 `#ffaacc` · 日野森雫 `#99eedd` |
+| **Vivid BAD SQUAD** | 小豆泽心羽 `#ff6699` · 白石杏 `#00bbdd` · 东云彰人 `#ff7722` · 青柳冬弥 `#0077dd` |
+| **Wonderlands×Showtime** | 天马司 `#ffbb00` · 凤笑梦 `#ff66bb` · 草薙宁宁 `#33dd99` · 神代类 `#bb88ee` |
+| **25時、ナイトコードで。** | 宵崎奏 `#bb6688` · 朝比奈真冬 `#8888cc` · 东云绘名 `#ccaa88` · 晓山瑞希 `#ddaacc` |
+| **VIRTUAL SINGER** | 初音未来 `#33ccbb` · 镜音铃 `#ffcc11` · 镜音连 `#ffee11` · 巡音流歌 `#ffbbcc` · MEIKO `#dd4444` · KAITO `#3366cc` |
 
-- `@数字` — 当前行演唱的角色 ID（对应头部声明顺序，从 1 开始）
-- 同一行可多次切换角色：`@1文本A@2文本B@3文本C`
-- 空内容行 `[00:14.39]` → 间奏间隙
+- **初音未来多世界头像**：`初音未来` / `初音未来(vs)` 默认使用原版头像（`chr_ts_21.png`）；可通过团体简称后缀指定世界形态：`初音未来(ln)`、`初音未来(mmj)`、`初音未来(vbs)`、`初音未来(ws)`、`初音未来(25)`。
 
->其实就是普通的 `lrc` ...
+---
+
+## 🔄 TTML 歌词制作与转换工具（`converter.html`）
+
+项目根目录内置纯前端独立转换页 `converter.html`（直接访问 `http://localhost:8080/converter.html` 打开）：
+
+1. **角色分配源（可选）**：
+   - 支持粘贴旧 `.xlrc` 文本；
+   - 或直接从 [Sekaipedia](https://www.sekaipedia.org/) 歌曲歌词页复制带角色颜色的歌词表格粘贴（自动捕获颜色并映射为角色 ID），也支持粘贴 Sekaipedia Wikitext。
+2. **逐字时间轴源**：
+   - 支持直接导入 **AMLL 歌词编辑器打轴导出的 `.ttml`**（自动保留逐字轴、翻译、罗马音与元数据，方便「AMLL 编辑器打轴 → 回填 PJSK 角色分色」往返工作流）；
+   - 也支持腾讯系 **QQ 音乐 QRC**（明文/XML/加密 Hex）、**酷狗 KRC**（二进制 `.krc`/Base64/明文，自动提取内嵌罗马音）、**网易云 YRC / 歌词接口 JSON** 与标准 **LRC / SPL**。
+3. **翻译与译者源**：
+   - 粘贴网易云 `tlyric` 或完整歌词接口 JSON，自动对齐中文翻译并提取 `transUser.nickname` 译者署名。
+4. 点击 **解析并对齐生成 TTML**，在预览表中微调异常行后即可一键复制或下载 `.ttml`。
+
+---
 
 ## ⌨️ 键盘快捷键
 
 | 按键 | 功能 |
 | ------ | ------ |
-| `Space` | 播放 / 暂停 |
-| `Shift + P` | 播放 / 暂停（备用） |
-| `←` | 后退 5 秒 |
-| `→` | 前进 5 秒 |
+| `Space` / `Shift + P` | 播放 / 暂停 |
+| `←` / `→` | 后退 / 前进 5 秒 |
+| `Esc` | 返回歌曲库首页 |
 
 ## 🧪 Demo 调试模式
 
@@ -84,10 +125,3 @@
 ```text
 player.html?id=19&demo
 ```
-
-效果：
-
-- 歌词滚动区域显示红色虚线边框
-- 当前行高亮显示黄色边框
-- 文字区域显示青色虚线边框
-- 居中焦点线可见

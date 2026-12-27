@@ -7,7 +7,7 @@
     <title>PJSK Player 歌曲库</title>
     <style>
         :root {
-            --theme: #884499;
+            --theme: #33ccbb;
         }
 
         * {
@@ -23,7 +23,7 @@
 
         body {
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', sans-serif;
-            background: #1a1220;
+            background: #0f1a1b;
             color: #fff;
             min-height: 100vh;
             position: relative;
@@ -35,8 +35,8 @@
             inset: 0;
             z-index: 0;
             background:
-                radial-gradient(ellipse 70% 60% at 30% 30%, rgba(136, 68, 153, 0.35) 0%, transparent 55%),
-                radial-gradient(ellipse 50% 50% at 75% 70%, rgba(136, 68, 153, 0.22) 0%, transparent 50%);
+                radial-gradient(ellipse 70% 60% at 30% 30%, rgba(51, 204, 187, 0.32) 0%, transparent 55%),
+                radial-gradient(ellipse 50% 50% at 75% 70%, rgba(51, 204, 187, 0.20) 0%, transparent 50%);
             filter: blur(80px);
             pointer-events: none;
         }
@@ -54,7 +54,7 @@
             font-size: 36px;
             font-weight: 800;
             letter-spacing: 2px;
-            background: linear-gradient(135deg, #a855f7, #ec4899);
+            background: linear-gradient(135deg, #33ccbb, #7ceee0);
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
             background-clip: text;
@@ -70,7 +70,7 @@
         .header .count {
             margin-top: 4px;
             font-size: 13px;
-            color: rgba(168, 85, 247, 0.6);
+            color: rgba(51, 204, 187, 0.72);
         }
 
         .song-grid {
@@ -113,7 +113,7 @@
         }
 
         .song-card:hover .card-cover {
-            box-shadow: 0 12px 36px rgba(136, 68, 153, 0.3);
+            box-shadow: 0 12px 36px rgba(51, 204, 187, 0.28);
         }
 
         .card-cover img {
@@ -148,7 +148,7 @@
             width: 60px;
             height: 60px;
             border-radius: 50%;
-            background: rgba(136, 68, 153, 0.85);
+            background: rgba(51, 204, 187, 0.85);
             display: flex;
             align-items: center;
             justify-content: center;
@@ -185,6 +185,7 @@
 
         .card-badges {
             display: flex;
+            flex-wrap: wrap;
             gap: 6px;
             margin-top: 6px;
         }
@@ -193,8 +194,16 @@
             font-size: 10px;
             padding: 2px 8px;
             border-radius: 8px;
-            background: rgba(136, 68, 153, 0.15);
-            color: rgba(255, 255, 255, 0.5);
+            background: rgba(51, 204, 187, 0.15);
+            color: rgba(255, 255, 255, 0.6);
+        }
+
+        .card-badge.unit-badge {
+            font-weight: 700;
+            letter-spacing: 0.4px;
+            color: var(--unit-color, #33ccbb);
+            background: rgba(var(--unit-rgb, 51, 204, 187), 0.18);
+            border: 1px solid rgba(var(--unit-rgb, 51, 204, 187), 0.35);
         }
 
         .card-badge.ok {
@@ -238,8 +247,8 @@
         }
 
         .filter-btn:hover {
-            background: rgba(168, 85, 247, 0.18);
-            border-color: rgba(168, 85, 247, 0.3);
+            background: rgba(51, 204, 187, 0.18);
+            border-color: rgba(51, 204, 187, 0.35);
             color: #fff;
         }
 
@@ -249,11 +258,11 @@
             top: calc(100% + 4px);
             right: 0;
             z-index: 200;
-            background: rgba(25, 18, 30, 0.98);
+            background: rgba(16, 26, 28, 0.98);
             border: 1px solid rgba(255, 255, 255, 0.08);
             border-radius: 14px;
             padding: 22px 24px;
-            min-width: 230px;
+            min-width: 240px;
             text-align: left;
             box-shadow: 0 16px 48px rgba(0, 0, 0, 0.6);
             opacity: 0;
@@ -287,10 +296,42 @@
         .popup-section-title {
             font-size: 12px;
             font-weight: 600;
-            color: rgba(168, 85, 247, 0.7);
+            color: rgba(51, 204, 187, 0.8);
             text-transform: uppercase;
             letter-spacing: 1px;
             margin-bottom: 10px;
+        }
+
+        .unit-filter-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 6px;
+        }
+
+        .unit-chip {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 4px 6px;
+            border-radius: 8px;
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+            user-select: none;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            background: rgba(255, 255, 255, 0.04);
+            color: rgba(255, 255, 255, 0.45);
+            transition: all 0.2s;
+        }
+
+        .unit-chip input {
+            display: none;
+        }
+
+        .unit-chip.checked {
+            color: var(--unit-color);
+            background: rgba(var(--unit-rgb), 0.2);
+            border-color: rgba(var(--unit-rgb), 0.55);
         }
 
         .filter-popup .filter-item {
@@ -386,7 +427,7 @@
 
         .filter-popup .sort-option.active .sort-dot {
             border-color: transparent;
-            background: #a855f7;
+            background: #33ccbb;
         }
 
         .filter-popup .sort-arrow {
@@ -397,7 +438,7 @@
         }
 
         .filter-popup .sort-option.active .sort-arrow {
-            color: #a855f7;
+            color: #33ccbb;
         }
 
         .empty-state {
@@ -428,7 +469,7 @@
             padding: 2px 8px;
             border-radius: 4px;
             font-size: 13px;
-            color: #c084fc;
+            color: #33ccbb;
         }
 
         /* ── 加载动画 ── */
@@ -520,13 +561,17 @@
                     <span class="filter-dot dot-ok"></span> 完整
                 </label>
                 <label class="filter-item">
-                    <input type="checkbox" id="filterNoLyrics" onchange="onFilterChange()">
-                    <span class="filter-dot dot-warn"></span> 无歌词
+                    <input type="checkbox" id="filterBasic" checked onchange="onFilterChange()">
+                    <span class="filter-dot dot-warn"></span> 基础歌词
                 </label>
                 <label class="filter-item">
                     <input type="checkbox" id="filterUnavailable" onchange="onFilterChange()">
                     <span class="filter-dot dot-miss"></span> 不可用
                 </label>
+            </div>
+            <div class="popup-section">
+                <div class="popup-section-title">团体</div>
+                <div class="unit-filter-grid" id="unitFilterGrid"></div>
             </div>
             <div class="popup-section">
                 <div class="popup-section-title">排序</div>
@@ -545,25 +590,51 @@
     </div>
     <div class="song-grid" id="songGrid"></div>
     <script>
+        // 6 个团体简称与官方色（与 characters.js 保持一致）
+        const UNITS = {
+            vs:   { code: 'vs',  label: 'VS',  color: '#33ccbb', rgb: '51, 204, 187' },
+            ln:   { code: 'ln',  label: 'LN',  color: '#4455dd', rgb: '68, 85, 221' },
+            mmj:  { code: 'mmj', label: 'MMJ', color: '#88dd44', rgb: '136, 221, 68' },
+            vbs:  { code: 'vbs', label: 'VBS', color: '#ee1166', rgb: '238, 17, 102' },
+            ws:   { code: 'ws',  label: 'WS',  color: '#ff9900', rgb: '255, 153, 0' },
+            '25': { code: '25',  label: '25',  color: '#884499', rgb: '136, 68, 153' },
+        };
+        const selectedUnits = new Set(Object.keys(UNITS));
+
+        function initUnitFilters() {
+            const container = document.getElementById('unitFilterGrid');
+            container.innerHTML = Object.values(UNITS).map(u => `
+                <label class="unit-chip checked" data-unit="${u.code}"
+                    style="--unit-color:${u.color};--unit-rgb:${u.rgb}">
+                    <input type="checkbox" checked onchange="onUnitToggle('${u.code}', this)">
+                    ${u.label}
+                </label>
+            `).join('');
+        }
+
+        function onUnitToggle(code, input) {
+            if (input.checked) selectedUnits.add(code);
+            else selectedUnits.delete(code);
+            input.parentElement.classList.toggle('checked', input.checked);
+            render();
+        }
+
         // 从 songs.json 加载歌曲库
         let songs = [];
         let sortBy = 'id';
         let sortAsc = true;
 
-        // 有歌词的歌曲 ID 集合，用于判断歌曲状态
-        const LRC_IDS = new Set(['19', '60', '61', '66', '67', '74', '90', '92', '116', '129','139']);
-
         /**
-         * 获取歌曲的状态徽章类型
+         * 获取歌曲的状态徽章类型（由 songs.json 字段驱动）
          * @param {Object} s 歌曲对象
-         * @returns {string} 'complete' (完整) | 'no-lyrics' (无歌词) | 'unavailable' (不可用)
+         * @returns {string} 'complete' (完整角色分色) | 'basic' (基础歌词) | 'unavailable' (不可用)
          */
         function getSongBadge(s) {
             const audioOk = !!(s.neteaseId || s.audio);
-            const lyricOk = LRC_IDS.has(s.id);
-            if (audioOk && lyricOk) return 'complete';
-            if (audioOk) return 'no-lyrics';
-            return 'unavailable';
+            if (!audioOk) return 'unavailable';
+            if (s.lyric && s.lyricType === 'chara') return 'complete';
+            if (s.lyric) return 'basic';
+            return 'basic';
         }
 
         /**
@@ -572,13 +643,15 @@
          */
         function getFilteredSongs() {
             const fComp = document.getElementById('filterComplete').checked;
-            const fNoLrc = document.getElementById('filterNoLyrics').checked;
+            const fBasic = document.getElementById('filterBasic').checked;
             const fUnav = document.getElementById('filterUnavailable').checked;
             return songs.filter(s => {
                 const badge = getSongBadge(s);
                 if (badge === 'complete' && !fComp) return false;
-                if (badge === 'no-lyrics' && !fNoLrc) return false;
+                if (badge === 'basic' && !fBasic) return false;
                 if (badge === 'unavailable' && !fUnav) return false;
+                const u = (s.unit || 'vs').toLowerCase();
+                if (!selectedUnits.has(u)) return false;
                 return true;
             });
         }
@@ -619,6 +692,7 @@
          * 异步加载歌曲数据
          */
         async function loadSongs() {
+            initUnitFilters();
             try {
                 const response = await fetch('songs.json');
                 songs = await response.json();
@@ -689,8 +763,11 @@
                 const badgeType = getSongBadge(s);
                 let badgeHtml;
                 if (badgeType === 'complete') badgeHtml = '<span class="card-badge perfect">完整</span>';
-                else if (badgeType === 'no-lyrics') badgeHtml = '<span class="card-badge ok">无歌词</span>';
+                else if (badgeType === 'basic') badgeHtml = '<span class="card-badge ok">基础歌词</span>';
                 else badgeHtml = '<span class="card-badge missing">不可用</span>';
+
+                const unitObj = UNITS[(s.unit || 'vs').toLowerCase()] || UNITS.vs;
+                const unitBadgeHtml = `<span class="card-badge unit-badge" style="--unit-color:${unitObj.color};--unit-rgb:${unitObj.rgb}">${unitObj.label}</span>`;
 
                 const coverInner = s.cover
                     ? `<img src="${s.cover}" alt="${s.title}" loading="lazy" />`
@@ -704,7 +781,7 @@
                     <div class="card-info">
                         <div class="card-title">${s.title || '未命名歌曲'}</div>
                         <div class="card-artist">${s.artist || '未知歌手'}</div>
-                        <div class="card-badges">${badgeHtml}</div>
+                        <div class="card-badges">${unitBadgeHtml}${badgeHtml}</div>
                     </div>
                 </div>`;
             });
@@ -743,7 +820,8 @@
                 coverUrl: song.cover || '',
                 audioUrl: song.audio ? song.audio : (NETBASE + song.neteaseId + '.mp3'),
                 neteaseId: song.neteaseId || null,
-                lrcText: '',
+                lyricUrl: song.lyric || '',
+                unit: song.unit || 'vs',
             };
             localStorage.setItem('pjsk_song_' + id, JSON.stringify(data));
             window.location.href = 'player.html?id=' + encodeURIComponent(id);

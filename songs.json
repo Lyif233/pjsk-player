@@ -4,151 +4,189 @@
         "title": "シャルル",
         "artist": "東雲絵名&暁山瑞希",
         "cover": "./jacket/19.png",
-        "lyric": "./lyrics/19.xlrc",
-        "neteaseId": "1935705479"
+        "lyric": "./lyrics/19.ttml",
+        "neteaseId": "1935705479",
+        "lyricType": "chara",
+        "unit": "25"
     },
     {
         "id": "22",
         "title": "命に嫌われている",
         "artist": "宵崎奏&初音ミク",
         "cover": "./jacket/22.png",
-        "lyric": "./lyrics/22.xlrc",
-        "neteaseId": "1935704604"
+        "lyric": "./lyrics/22.ttml",
+        "neteaseId": "1935704604",
+        "lyricType": "basic",
+        "unit": "25"
     },
     {
         "id": "60",
         "title": "悔やむと書いてミライ",
         "artist": "宵崎奏&朝比奈まふゆ&東雲絵名&暁山瑞希&初音ミク",
         "cover": "./jacket/60.png",
-        "lyric": "./lyrics/60.xlrc",
-        "neteaseId": "1864932183"
+        "lyric": "./lyrics/60.ttml",
+        "neteaseId": "1864932183",
+        "lyricType": "chara",
+        "unit": "25"
     },
     {
         "id": "61",
         "title": "携帯恋話",
         "artist": "東雲絵名&暁山瑞希&初音ミク",
         "cover": "./jacket/61.png",
-        "lyric": "./lyrics/61.xlrc",
-        "neteaseId": "1864931358"
+        "lyric": "./lyrics/61.ttml",
+        "neteaseId": "1864931358",
+        "lyricType": "chara",
+        "unit": "25"
     },
     {
         "id": "62",
         "title": "ジャックポットサッドガール",
         "artist": "宵崎奏&朝比奈まふゆ&東雲絵名&暁山瑞希&初音ミク",
         "cover": "./jacket/62.png",
-        "lyric": "./lyrics/62.xlrc",
-        "neteaseId": "1864932184"
+        "lyric": "./lyrics/62.ttml",
+        "neteaseId": "1864932184",
+        "lyricType": "basic",
+        "unit": "25"
     },
     {
         "id": "66",
         "title": "ハロ／ハワユ",
         "artist": "朝比奈まふゆ&東雲絵名&初音ミク",
         "cover": "./jacket/66.png",
-        "lyric": "./lyrics/66.xlrc",
-        "neteaseId": "1935705493"
+        "lyric": "./lyrics/66.ttml",
+        "neteaseId": "1935705493",
+        "lyricType": "chara",
+        "unit": "25"
     },
     {
         "id": "67",
         "title": "自傷無色",
         "artist": "宵崎奏&朝比奈まふゆ&初音ミク",
         "cover": "./jacket/67.png",
-        "lyric": "./lyrics/67.xlrc",
-        "neteaseId": "1935704598"
+        "lyric": "./lyrics/67.ttml",
+        "neteaseId": "1935704598",
+        "lyricType": "chara",
+        "unit": "25"
     },
     {
         "id": "74",
         "title": "独りんぼエンヴィー",
         "artist": "宵崎奏&暁山瑞希&初音ミク",
         "cover": "./jacket/74.png",
-        "lyric": "./lyrics/74.xlrc",
-        "neteaseId": "1935705482"
+        "lyric": "./lyrics/74.ttml",
+        "neteaseId": "1935705482",
+        "lyricType": "chara",
+        "unit": "25"
     },
     {
         "id": "90",
         "title": "限りなく灰色へ",
         "artist": "宵崎奏&朝比奈まふゆ&東雲絵名&暁山瑞希&鏡音リン",
         "cover": "./jacket/90.png",
-        "lyric": "./lyrics/90.xlrc",
-        "neteaseId": "1913268598"
+        "lyric": "./lyrics/90.ttml",
+        "neteaseId": "1913268598",
+        "lyricType": "chara",
+        "unit": "25"
     },
     {
         "id": "92",
         "title": "乙女解剖",
         "artist": "朝比奈まふゆ&暁山瑞希&初音ミク",
         "cover": "./jacket/92.png",
-        "lyric": "./lyrics/92.xlrc",
-        "neteaseId": "1935704603"
+        "lyric": "./lyrics/92.ttml",
+        "neteaseId": "1935704603",
+        "lyricType": "chara",
+        "unit": "25"
     },
     {
         "id": "94",
         "title": "とても痛い痛がりたい",
         "artist": "朝比奈まふゆ&東雲絵名&初音ミク",
         "cover": "./jacket/94.png",
-        "lyric": "./lyrics/94.xlrc",
-        "neteaseId": "1935705487"
+        "lyric": "./lyrics/94.ttml",
+        "neteaseId": "1935705487",
+        "lyricType": "basic",
+        "unit": "25"
     },
     {
         "id": "111",
         "title": "カトラリー",
         "artist": "宵崎奏&朝比奈まふゆ&初音ミク",
         "cover": "./jacket/111.png",
-        "lyric": "./lyrics/111.xlrc",
-        "neteaseId": "1935704610"
+        "lyric": "./lyrics/111.ttml",
+        "neteaseId": "1935704610",
+        "lyricType": "basic",
+        "unit": "25"
     },
     {
         "id": "116",
         "title": "アイディスマイル",
         "artist": "宵崎奏&朝比奈まふゆ&東雲絵名&暁山瑞希&MEIKO",
         "cover": "./jacket/116.png",
-        "lyric": "./lyrics/116.xlrc",
-        "neteaseId": "1913268601"
+        "lyric": "./lyrics/116.ttml",
+        "neteaseId": "1913268601",
+        "lyricType": "chara",
+        "unit": "25"
     },
     {
         "id": "125",
         "title": "ボッカデラベリタ",
         "artist": "朝比奈まふゆ&暁山瑞希",
         "cover": "./jacket/125.png",
-        "lyric": "./lyrics/125.xlrc",
-        "neteaseId": "1935705488"
+        "lyric": "./lyrics/125.ttml",
+        "neteaseId": "1935705488",
+        "lyricType": "basic",
+        "unit": "25"
     },
     {
         "id": "129",
         "title": "ビターチョコデコレーション",
         "artist": "宵崎奏&朝比奈まふゆ&東雲絵名&暁山瑞希&初音ミク",
         "cover": "./jacket/129.png",
-        "lyric": "./lyrics/129.xlrc",
-        "neteaseId": "1935704600"
+        "lyric": "./lyrics/129.ttml",
+        "neteaseId": "1935704600",
+        "lyricType": "chara",
+        "unit": "25"
     },
     {
         "id": "139",
         "title": "夜に駆ける",
         "artist": "宵崎奏&初音ミク",
         "cover": "./jacket/139.png",
-        "lyric": "./lyrics/139.xlrc",
-        "neteaseId": "1935705494"
+        "lyric": "./lyrics/139.ttml",
+        "neteaseId": "1935705494",
+        "lyricType": "chara",
+        "unit": "25"
     },
     {
         "id": "141",
         "title": "群青讃歌",
         "artist": "Eve",
         "cover": "./jacket/141.png",
-        "lyric": "./lyrics/141.xlrc",
-        "neteaseId": ""
+        "lyric": "",
+        "neteaseId": "",
+        "lyricType": "none",
+        "unit": "vs"
     },
     {
         "id": "142",
         "title": "再生",
         "artist": "ピコン",
         "cover": "./jacket/142.png",
-        "lyric": "./lyrics/142.xlrc",
-        "neteaseId": ""
+        "lyric": "",
+        "neteaseId": "",
+        "lyricType": "none",
+        "unit": "25"
     },
     {
         "id": "145",
         "title": "ベノム",
         "artist": "東雲絵名&暁山瑞希",
         "cover": "./jacket/145.png",
-        "lyric": "./lyrics/145.xlrc",
-        "neteaseId": "1935704601"
+        "lyric": "./lyrics/145.ttml",
+        "neteaseId": "1935704601",
+        "lyricType": "basic",
+        "unit": "25"
     }
 ]

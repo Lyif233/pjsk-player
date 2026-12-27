@@ -1,0 +1,808 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PJSK TTML 歌词转换工具</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <style>
+        :root {
+            --bg: #0f1a1b;
+            --card: rgba(255, 255, 255, 0.045);
+            --border: rgba(255, 255, 255, 0.1);
+            --accent: #33ccbb;
+            --text: #eff7f6;
+            --muted: #97aba9;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: var(--bg);
+            color: var(--text);
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', sans-serif;
+            min-height: 100vh;
+            padding: 28px 24px 64px;
+            line-height: 1.5;
+        }
+
+        .container {
+            max-width: 1280px;
+            margin: 0 auto;
+        }
+
+        header {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 24px;
+        }
+
+        header h1 {
+            font-size: 26px;
+            font-weight: 800;
+            background: linear-gradient(135deg, #33ccbb, #7ceee0);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        header p {
+            font-size: 13px;
+            color: var(--muted);
+            margin-top: 4px;
+        }
+
+        .grid-2 {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 16px;
+            margin-bottom: 16px;
+        }
+
+        .grid-3 {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 12px;
+        }
+
+        .grid-5 {
+            display: grid;
+            grid-template-columns: repeat(5, minmax(0, 1fr));
+            gap: 10px;
+        }
+
+        @media (max-width: 900px) {
+            .grid-2, .grid-3, .grid-5 {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 16px;
+        }
+
+        .card-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            margin-bottom: 10px;
+        }
+
+        .card-title {
+            font-size: 15px;
+            font-weight: 600;
+        }
+
+        .badge {
+            font-size: 11px;
+            padding: 2px 8px;
+            border-radius: 999px;
+            background: rgba(51, 204, 187, 0.2);
+            color: #7ceee0;
+        }
+
+        .badge.ok {
+            background: rgba(34, 197, 94, 0.2);
+            color: #86efac;
+        }
+
+        .badge.warn {
+            background: rgba(245, 158, 11, 0.22);
+            color: #fcd34d;
+        }
+
+        .badge.err {
+            background: rgba(239, 68, 68, 0.22);
+            color: #fca5a5;
+        }
+
+        label.field {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            font-size: 12px;
+            color: var(--muted);
+        }
+
+        input[type="text"],
+        select,
+        textarea {
+            width: 100%;
+            background: rgba(0, 0, 0, 0.32);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            color: var(--text);
+            padding: 8px 10px;
+            font-size: 13px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+
+        input[type="text"]:focus,
+        select:focus,
+        textarea:focus {
+            border-color: var(--accent);
+        }
+
+        textarea {
+            min-height: 155px;
+            resize: vertical;
+        }
+
+        textarea.small {
+            min-height: 92px;
+        }
+
+        .dropzone {
+            border: 1px dashed rgba(51, 204, 187, 0.45);
+            border-radius: 8px;
+            padding: 8px 10px;
+            margin-bottom: 8px;
+            font-size: 12px;
+            color: var(--muted);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            background: rgba(51, 204, 187, 0.06);
+        }
+
+        .dropzone.dragover {
+            border-color: #33ccbb;
+            background: rgba(51, 204, 187, 0.18);
+            color: #fff;
+        }
+
+        .btn-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            align-items: center;
+            margin: 16px 0;
+        }
+
+        .btn {
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid var(--border);
+            color: var(--text);
+            padding: 8px 16px;
+            border-radius: 8px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .btn:hover {
+            background: rgba(255, 255, 255, 0.15);
+        }
+
+        .btn.primary {
+            background: linear-gradient(135deg, #25a99b, #33ccbb);
+            border-color: transparent;
+            color: #091414;
+        }
+
+        .btn.primary:hover {
+            filter: brightness(1.1);
+        }
+
+        .btn.sm {
+            padding: 4px 10px;
+            font-size: 12px;
+        }
+
+        .hint {
+            font-size: 12px;
+            color: var(--muted);
+        }
+
+        .agent-chips {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 12px;
+        }
+
+        .agent-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 10px;
+            border-radius: 999px;
+            font-size: 12px;
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid var(--border);
+        }
+
+        .agent-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            flex-shrink: 0;
+        }
+
+        .preview-table-wrap {
+            overflow-x: auto;
+            max-height: 520px;
+            overflow-y: auto;
+            border: 1px solid var(--border);
+            border-radius: 10px;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+        }
+
+        th, td {
+            padding: 8px 10px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+            text-align: left;
+            vertical-align: top;
+        }
+
+        th {
+            position: sticky;
+            top: 0;
+            background: #201729;
+            color: var(--muted);
+            font-weight: 600;
+            z-index: 2;
+        }
+
+        tr.row-fuzzy {
+            background: rgba(245, 158, 11, 0.08);
+        }
+
+        tr.row-unmatched {
+            background: rgba(239, 68, 68, 0.12);
+        }
+
+        .time-input {
+            width: 92px !important;
+            padding: 4px 6px !important;
+            font-size: 12px !important;
+        }
+
+        .agent-input {
+            width: 96px !important;
+            padding: 4px 6px !important;
+            font-size: 12px !important;
+        }
+
+        .sub-input {
+            margin-top: 4px;
+            padding: 4px 8px !important;
+            font-size: 12px !important;
+            font-family: inherit !important;
+        }
+
+        .word-preview {
+            font-size: 15px;
+            font-weight: 600;
+            line-height: 1.5;
+            margin-bottom: 4px;
+        }
+
+        .word-pill {
+            display: inline-block;
+            white-space: pre-wrap;
+        }
+
+        .word-pill.grad {
+            -webkit-background-clip: text;
+            background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .xml-box {
+            margin-top: 12px;
+            min-height: 220px;
+            font-size: 12px;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="app" class="container">
+        <header>
+            <div>
+                <h1>PJSK TTML 歌词转换工具</h1>
+                <p>将 XLRC / Sekaipedia 角色分配 + 腾讯系 QRC / KRC 或网易云 YRC / 翻译对齐导出为标准 AMLL TTML</p>
+            </div>
+            <div class="hint">纯前端本地处理，不上传任何数据</div>
+        </header>
+
+        <!-- 元数据区 -->
+        <div class="card" style="margin-bottom: 16px;">
+            <div class="card-header">
+                <span class="card-title">歌曲元数据</span>
+                <span class="hint">自动从网易云 JSON 提取译者昵称（transUser.nickname）</span>
+            </div>
+            <div class="grid-5">
+                <label class="field">歌曲标题 (musicName)
+                    <input type="text" v-model="meta.title" placeholder="例如：シャルル">
+                </label>
+                <label class="field">歌手 (artists)
+                    <input type="text" v-model="meta.artist" placeholder="例如：東雲絵名&amp;暁山瑞希">
+                </label>
+                <label class="field">网易云 ID (ncmMusicId)
+                    <input type="text" v-model="meta.ncmMusicId" placeholder="可选">
+                </label>
+                <label class="field">QQ 音乐 ID (qqMusicId)
+                    <input type="text" v-model="meta.qqMusicId" placeholder="可选">
+                </label>
+                <label class="field">译者署名 (translator)
+                    <input type="text" v-model="meta.translator" placeholder="自动识别或手填">
+                </label>
+            </div>
+        </div>
+
+        <!-- 主输入区：角色分配 + 逐字时间轴 -->
+        <div class="grid-2">
+            <div class="card">
+                <div class="card-header">
+                    <span class="card-title">1. 角色分配源（可选）</span>
+                    <span class="badge" v-if="detectedRoleFormat">{{ detectedRoleFormat }}</span>
+                </div>
+                <div class="dropzone"
+                    :class="{ dragover: dragTarget === 'role' }"
+                    @dragover.prevent="dragTarget = 'role'"
+                    @dragleave="dragTarget = ''"
+                    @drop.prevent="onDropFile($event, 'role')">
+                    <span>支持 .xlrc、Sekaipedia Wikitext 或直接从 Sekaipedia 网页复制带颜色表格粘贴</span>
+                    <input type="file" accept=".xlrc,.txt,.html,.lrc" @change="onPickFile($event, 'role')" style="flex-shrink:0;max-width:210px;">
+                </div>
+                <textarea v-model="roleRawText"
+                    @paste="onRolePaste"
+                    placeholder="粘贴 .xlrc 内容，或直接从 Sekaipedia 歌词页复制带角色颜色的歌词粘贴到此处（留空则生成不含角色分色的基础 TTML）"></textarea>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;">
+                    <span class="hint" v-if="roleRawHtml">已捕获剪贴板带颜色 HTML（{{ roleRawHtml.length }} 字符）</span>
+                    <span class="hint" v-else>若含初音未来，请选择默认世界形态：</span>
+                    <select v-model="mikuVariant" style="width:180px;">
+                        <option value="初音未来">初音未来 (vs)</option>
+                        <option value="初音未来(25)">初音未来(25)</option>
+                        <option value="初音未来(ln)">初音未来(ln)</option>
+                        <option value="初音未来(mmj)">初音未来(mmj)</option>
+                        <option value="初音未来(vbs)">初音未来(vbs)</option>
+                        <option value="初音未来(ws)">初音未来(ws)</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header">
+                    <span class="card-title">2. 逐字 / 时间轴歌词源</span>
+                    <span class="badge ok" v-if="detectedTimelineFormat">{{ detectedTimelineFormat }}</span>
+                </div>
+                <div class="dropzone"
+                    :class="{ dragover: dragTarget === 'timeline' }"
+                    @dragover.prevent="dragTarget = 'timeline'"
+                    @dragleave="dragTarget = ''"
+                    @drop.prevent="onDropFile($event, 'timeline')">
+                    <span>支持 AMLL .ttml、QQ QRC(明文/XML/Hex)、酷狗 KRC(二进制/Base64/明文)、网易云 YRC/JSON、LRC/SPL</span>
+                    <input type="file" accept=".ttml,.qrc,.krc,.yrc,.lrc,.spl,.xml,.json,.txt" @change="onPickFile($event, 'timeline')" style="flex-shrink:0;max-width:210px;">
+                </div>
+                <textarea v-model="timelineRawText"
+                    placeholder="拖拽或粘贴 AMLL 编辑器导出的 .ttml / QRC / KRC / YRC / 网易云接口 JSON / LRC 内容"></textarea>
+                <div class="hint" style="margin-top:8px;">
+                    提示：导入 AMLL 编辑器打轴后的 .ttml 可自动保留逐字轴、译文、罗马音与元数据，再叠加上方角色分配重新导出。
+                </div>
+            </div>
+        </div>
+
+        <!-- 附加翻译与罗马音轨道（可选覆盖） -->
+        <div class="grid-2">
+            <div class="card">
+                <div class="card-header">
+                    <span class="card-title">3. 网易云中文翻译源（可选覆盖）</span>
+                    <span class="hint">LRC 或网易云 JSON</span>
+                </div>
+                <textarea class="small" v-model="transRawText"
+                    placeholder="粘贴网易云 tlyric（或完整网易云歌词 JSON，可自动提取译者名）"></textarea>
+            </div>
+            <div class="card">
+                <div class="card-header">
+                    <span class="card-title">4. 罗马音源（可选覆盖）</span>
+                    <span class="hint">LRC 格式</span>
+                </div>
+                <textarea class="small" v-model="romaRawText"
+                    placeholder="如 QRC/KRC 已自带罗马音可留空；如需补充或覆盖可粘贴罗马音 LRC"></textarea>
+            </div>
+        </div>
+
+        <!-- 操作栏 -->
+        <div class="btn-row">
+            <button class="btn primary" @click="runConvert">解析并对齐生成 TTML</button>
+            <button class="btn" @click="copyTtml" :disabled="!generatedXml">复制 TTML</button>
+            <button class="btn" @click="downloadTtml" :disabled="!generatedXml">下载 .ttml 文件</button>
+            <button class="btn" @click="showXml = !showXml" :disabled="!generatedXml">{{ showXml ? '收起 XML 源码' : '查看 XML 源码' }}</button>
+            <button class="btn" @click="clearAll">清空全部</button>
+            <span class="hint" v-if="statusMessage">{{ statusMessage }}</span>
+        </div>
+
+        <!-- 预览与手工微调区 -->
+        <div class="card" v-if="lines.length > 0">
+            <div class="card-header">
+                <span class="card-title">逐行对齐预览与微调（共 {{ lines.length }} 行）</span>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <span class="badge ok">精确/基础：{{ stats.exact }}</span>
+                    <span class="badge warn" v-if="stats.fuzzy > 0">模糊：{{ stats.fuzzy }}</span>
+                    <span class="badge err" v-if="stats.unmatched > 0">未匹配回退：{{ stats.unmatched }}</span>
+                    <span class="badge">译文：{{ stats.trans }}/{{ lines.length }}</span>
+                    <span class="badge">罗马音：{{ stats.roma }}/{{ lines.length }}</span>
+                </div>
+            </div>
+
+            <!-- 角色图例 -->
+            <div class="agent-chips" v-if="agents.length > 0">
+                <span class="agent-chip" v-for="ag in agents" :key="ag.id">
+                    <span class="agent-dot" :style="{ background: getAgentColor(ag.name) }"></span>
+                    <strong>{{ ag.id }}</strong> {{ ag.name }}
+                </span>
+            </div>
+
+            <div class="preview-table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th style="width:52px;">#</th>
+                            <th style="width:76px;">状态</th>
+                            <th style="width:105px;">开始时间</th>
+                            <th style="width:105px;">结束时间</th>
+                            <th style="width:110px;">行默认 Agent</th>
+                            <th>主歌词（按角色着色预览） / 罗马音 / 中文翻译</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr v-for="(line, idx) in lines" :key="line.id"
+                            :class="{
+                                'row-fuzzy': line.status === 'fuzzy',
+                                'row-unmatched': line.status === 'unmatched'
+                            }">
+                            <td>L{{ idx + 1 }}</td>
+                            <td>
+                                <span v-if="line.status === 'exact'" class="badge ok">精确</span>
+                                <span v-else-if="line.status === 'basic'" class="badge ok">基础</span>
+                                <span v-else-if="line.status === 'line-only'" class="badge">逐行</span>
+                                <span v-else-if="line.status === 'fuzzy'" class="badge warn">模糊</span>
+                                <span v-else class="badge err">未匹配</span>
+                            </td>
+                            <td>
+                                <input type="text" class="time-input"
+                                    :value="formatTtmlTime(line.startTime)"
+                                    @change="onEditTime(line, 'startTime', $event.target.value)">
+                            </td>
+                            <td>
+                                <input type="text" class="time-input"
+                                    :value="formatTtmlTime(line.endTime)"
+                                    @change="onEditTime(line, 'endTime', $event.target.value)">
+                            </td>
+                            <td>
+                                <input type="text" class="agent-input"
+                                    v-model="line.agentKey"
+                                    @input="regenerateXml"
+                                    placeholder="v1 v2">
+                            </td>
+                            <td>
+                                <div class="word-preview">
+                                    <template v-if="line.words && line.words.length > 0">
+                                        <span v-for="(w, wi) in line.words" :key="wi"
+                                            :class="['word-pill', { grad: getWordColor(w.agentKey || line.agentKey).isGradient }]"
+                                            :style="getWordColor(w.agentKey || line.agentKey).isGradient
+                                                ? { backgroundImage: getWordColor(w.agentKey || line.agentKey).color }
+                                                : { color: getWordColor(w.agentKey || line.agentKey).color }"
+                                            :title="`${formatTtmlTime(w.startTime)} ~ ${formatTtmlTime(w.endTime)} (${w.agentKey || line.agentKey || 'default'})`"
+                                        >{{ w.text }}</span>
+                                    </template>
+                                    <span v-else
+                                        :class="['word-pill', { grad: getWordColor(line.agentKey).isGradient }]"
+                                        :style="getWordColor(line.agentKey).isGradient
+                                            ? { backgroundImage: getWordColor(line.agentKey).color }
+                                            : { color: getWordColor(line.agentKey).color }"
+                                    >{{ line.text }}</span>
+                                </div>
+                                <input type="text" class="sub-input"
+                                    v-model="line.roma"
+                                    @input="regenerateXml"
+                                    placeholder="罗马音（可选）">
+                                <input type="text" class="sub-input"
+                                    v-model="line.translation"
+                                    @input="regenerateXml"
+                                    placeholder="中文翻译（可选）">
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <textarea v-if="showXml" class="xml-box" readonly :value="generatedXml"></textarea>
+        </div>
+    </div>
+
+    <script type="module">
+        import {
+            formatTtmlTime,
+            parseTimeString,
+            parseRoleSource,
+            parseTimelineSource,
+            parseSimpleLrcTrack,
+            decodeKrcBytes,
+            buildAlignedLines,
+            buildTtmlXml,
+            resolveCharacter,
+            buildVocalColor,
+        } from './converter.js';
+
+        const { createApp, ref, reactive, computed } = Vue;
+
+        createApp({
+            setup() {
+                const meta = reactive({
+                    title: '',
+                    artist: '',
+                    ncmMusicId: '',
+                    qqMusicId: '',
+                    translator: '',
+                });
+                const roleRawText = ref('');
+                const roleRawHtml = ref('');
+                const timelineRawText = ref('');
+                const transRawText = ref('');
+                const romaRawText = ref('');
+                const mikuVariant = ref('初音未来(25)');
+                const dragTarget = ref('');
+
+                const detectedRoleFormat = ref('');
+                const detectedTimelineFormat = ref('');
+                const agents = ref([]);
+                const lines = ref([]);
+                const timingMode = ref('Word');
+                const generatedXml = ref('');
+                const showXml = ref(false);
+                const statusMessage = ref('');
+
+                const stats = computed(() => {
+                    let exact = 0, fuzzy = 0, unmatched = 0, trans = 0, roma = 0;
+                    for (const l of lines.value) {
+                        if (l.status === 'exact' || l.status === 'basic' || l.status === 'line-only') exact++;
+                        else if (l.status === 'fuzzy') fuzzy++;
+                        else unmatched++;
+                        if (l.translation) trans++;
+                        if (l.roma) roma++;
+                    }
+                    return { exact, fuzzy, unmatched, trans, roma };
+                });
+
+                function getAgentColor(name) {
+                    const ch = resolveCharacter(name);
+                    return ch ? ch.color : '#33ccbb';
+                }
+
+                function getWordColor(agentStr) {
+                    if (!agentStr) return { color: '#ffffff', isGradient: false };
+                    const ids = agentStr.trim().split(/\s+/).filter(Boolean);
+                    const colors = ids.map((id) => {
+                        const ag = agents.value.find((a) => a.id === id);
+                        return ag ? getAgentColor(ag.name) : '#33ccbb';
+                    });
+                    return buildVocalColor(colors, '#ffffff');
+                }
+
+                function onRolePaste(e) {
+                    const html = e.clipboardData?.getData('text/html') || '';
+                    if (html && /color\s*:|linear-gradient/i.test(html)) {
+                        roleRawHtml.value = html;
+                    } else {
+                        roleRawHtml.value = '';
+                    }
+                }
+
+                async function readFileIntoTarget(file, target) {
+                    if (!file) return;
+                    if (target === 'timeline' && file.name.toLowerCase().endsWith('.krc')) {
+                        const buf = await file.arrayBuffer();
+                        timelineRawText.value = decodeKrcBytes(new Uint8Array(buf));
+                        return;
+                    }
+                    const text = await file.text();
+                    if (target === 'role') {
+                        roleRawText.value = text;
+                        roleRawHtml.value = '';
+                    } else {
+                        timelineRawText.value = text;
+                    }
+                }
+
+                function onPickFile(e, target) {
+                    const file = e.target.files?.[0];
+                    readFileIntoTarget(file, target);
+                }
+
+                function onDropFile(e, target) {
+                    dragTarget.value = '';
+                    const file = e.dataTransfer?.files?.[0];
+                    readFileIntoTarget(file, target);
+                }
+
+                function extractTranslatorFromJson(str) {
+                    const t = String(str || '').trim();
+                    if (!t.startsWith('{')) return '';
+                    try {
+                        return JSON.parse(t)?.transUser?.nickname || '';
+                    } catch {
+                        return '';
+                    }
+                }
+
+                function regenerateXml() {
+                    if (!lines.value.length) {
+                        generatedXml.value = '';
+                        return;
+                    }
+                    generatedXml.value = buildTtmlXml({
+                        meta,
+                        agents: agents.value,
+                        lines: lines.value,
+                        timingMode: timingMode.value,
+                    });
+                }
+
+                function runConvert() {
+                    try {
+                        const roleData = parseRoleSource(roleRawText.value, roleRawHtml.value, mikuVariant.value);
+                        const timelineData = parseTimelineSource(timelineRawText.value);
+                        const extraTrans = parseSimpleLrcTrack(transRawText.value);
+                        const extraRoma = parseSimpleLrcTrack(romaRawText.value);
+
+                        detectedRoleFormat.value = roleData ? roleData.format : '';
+                        detectedTimelineFormat.value = timelineData ? timelineData.format : '';
+
+                        if (timelineData?.parsedMeta) {
+                            if (!meta.title && timelineData.parsedMeta.title) meta.title = timelineData.parsedMeta.title;
+                            if (!meta.artist && timelineData.parsedMeta.artist) meta.artist = timelineData.parsedMeta.artist;
+                            if (!meta.ncmMusicId && timelineData.parsedMeta.ncmMusicId) meta.ncmMusicId = timelineData.parsedMeta.ncmMusicId;
+                            if (!meta.qqMusicId && timelineData.parsedMeta.qqMusicId) meta.qqMusicId = timelineData.parsedMeta.qqMusicId;
+                        }
+                        if (!meta.translator) {
+                            const autoTrans =
+                                extractTranslatorFromJson(transRawText.value) ||
+                                timelineData?.translator ||
+                                '';
+                            if (autoTrans) meta.translator = autoTrans;
+                        }
+
+                        if (!roleData && !timelineData) {
+                            statusMessage.value = '请至少提供角色分配源或时间轴歌词源。';
+                            return;
+                        }
+
+                        const aligned = buildAlignedLines({
+                            roleData,
+                            timelineData,
+                            extraTrans,
+                            extraRoma,
+                        });
+                        agents.value = aligned.agents;
+                        lines.value = aligned.lines;
+                        timingMode.value = aligned.timingMode;
+                        regenerateXml();
+                        statusMessage.value = `转换完成：共 ${aligned.lines.length} 行（${aligned.timingMode} 模式）`;
+                    } catch (err) {
+                        console.error(err);
+                        statusMessage.value = '解析失败：' + (err?.message || String(err));
+                    }
+                }
+
+                function onEditTime(line, field, val) {
+                    const ms = parseTimeString(val);
+                    if (ms !== null) {
+                        line[field] = ms;
+                        regenerateXml();
+                    }
+                }
+
+                async function copyTtml() {
+                    if (!generatedXml.value) return;
+                    await navigator.clipboard.writeText(generatedXml.value);
+                    statusMessage.value = '已复制 TTML 到剪贴板';
+                }
+
+                function downloadTtml() {
+                    if (!generatedXml.value) return;
+                    const blob = new Blob([generatedXml.value], { type: 'application/ttml+xml;charset=utf-8' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `${(meta.title || 'lyrics').replace(/[\\/:*?"<>|]/g, '_')}.ttml`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                    statusMessage.value = '已触发下载 .ttml 文件';
+                }
+
+                function clearAll() {
+                    roleRawText.value = '';
+                    roleRawHtml.value = '';
+                    timelineRawText.value = '';
+                    transRawText.value = '';
+                    romaRawText.value = '';
+                    detectedRoleFormat.value = '';
+                    detectedTimelineFormat.value = '';
+                    agents.value = [];
+                    lines.value = [];
+                    generatedXml.value = '';
+                    statusMessage.value = '';
+                }
+
+                return {
+                    meta,
+                    roleRawText,
+                    roleRawHtml,
+                    timelineRawText,
+                    transRawText,
+                    romaRawText,
+                    mikuVariant,
+                    dragTarget,
+                    detectedRoleFormat,
+                    detectedTimelineFormat,
+                    agents,
+                    lines,
+                    timingMode,
+                    generatedXml,
+                    showXml,
+                    statusMessage,
+                    stats,
+                    formatTtmlTime,
+                    getAgentColor,
+                    getWordColor,
+                    onRolePaste,
+                    onPickFile,
+                    onDropFile,
+                    runConvert,
+                    onEditTime,
+                    regenerateXml,
+                    copyTtml,
+                    downloadTtml,
+                    clearAll,
+                };
+            },
+        }).mount('#app');
+    </script>
+</body>
+
+</html>
