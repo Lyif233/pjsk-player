@@ -843,8 +843,8 @@ export function buildAlignedLines({ roleData, timelineData, extraTrans = [], ext
                 const agentKey = ct.agents.join(' ');
                 const last = words[words.length - 1];
                 if (!ct.norm && last && last.agentKey === agentKey) {
+                    // 仅追加空白/标点文本，不拉长前一词的真实发声结束时间（避免气口停顿被撑长）
                     last.text += ct.ch;
-                    last.endTime = Math.max(last.endTime, Math.round(ct.timing.endTime));
                     continue;
                 }
                 if (last && last.agentKey === agentKey && ct.timing.sylId >= 0 && last.sylId === ct.timing.sylId) {
